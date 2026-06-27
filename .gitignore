@@ -1,0 +1,7 @@
+media/
+db.sqlite3
+*.mp4
+__pycache__/
+*.pyc
+.env
+venv/

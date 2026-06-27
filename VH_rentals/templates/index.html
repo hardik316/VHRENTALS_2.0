@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VH Rentals | Modern Living</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#2563eb',
+                        secondary: '#64748b',
+                        accent: '#f59e0b',
+                        whatsapp: '#25D366'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght=300;400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .property-card { transition: transform 0.2s ease, box-shadow 0.2s ease; cursor: pointer; }
+        @media (min-width: 768px) {
+            .property-card:hover { transform: translateY(-4px); }
+        }
+
+        /* Custom Range Slider Styling */
+        input[type='range']::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            background: #2563eb;
+            cursor: pointer;
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 0 5px rgba(0,0,0,0.1);
+        }
+
+        .splash-active { overflow: hidden; }
+        #onboarding-overlay { transition: opacity 0.4s ease, visibility 0.4s; }
+        
+        /* Ensure media previews scale properly in the grid */
+        .media-preview { width: 100%; height: 100%; object-fit: cover; }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased splash-active">
+
+    <!-- Onboarding Splash Screen (Blurred Backdrop Overlay) -->
+    <div id="onboarding-overlay" class="fixed inset-0 z-[100] bg-white/40 dark:bg-black/40 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center">
+        <div class="bg-white/80 dark:bg-slate-900/80 p-8 rounded-[2.5rem] shadow-2xl border border-white dark:border-slate-800 w-full max-w-sm">
+            <div class="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-blue-500/20 mx-auto mb-4">VH</div>
+            <h1 class="text-2xl font-black mb-1 text-slate-800 dark:text-white">Pick Your Style</h1>
+            <p class="text-slate-500 dark:text-slate-400 text-sm mb-6">Quickly find your perfect match.</p>
+            
+            <div class="space-y-5">
+                <div>
+                    <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 text-left">BHK Requirement</p>
+                    <div class="grid grid-cols-4 gap-2">
+                        <button onclick="setSplashPref('bhk', '1')" class="bhk-btn border border-slate-200 dark:border-slate-700 py-2.5 rounded-xl text-sm font-bold transition-all text-slate-700 dark:text-slate-200">1</button>
+                        <button onclick="setSplashPref('bhk', '2')" class="bhk-btn border border-slate-200 dark:border-slate-700 py-2.5 rounded-xl text-sm font-bold transition-all text-slate-700 dark:text-slate-200">2</button>
+                        <button onclick="setSplashPref('bhk', '3')" class="bhk-btn border border-slate-200 dark:border-slate-700 py-2.5 rounded-xl text-sm font-bold transition-all text-slate-700 dark:text-slate-200">3</button>
+                        <button onclick="setSplashPref('bhk', '4')" class="bhk-btn border border-slate-200 dark:border-slate-700 py-2.5 rounded-xl text-sm font-bold transition-all text-slate-700 dark:text-slate-200">4+</button>
+                    </div>
+                </div>
+                
+                <div>
+                    <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2 text-left">Tenant Category</p>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button onclick="setSplashPref('pref', 'family')" class="pref-btn border border-slate-200 dark:border-slate-700 py-2.5 rounded-xl text-[10px] font-bold text-slate-700 dark:text-slate-200">Family</button>
+                        <button onclick="setSplashPref('pref', 'bachelor_boy')" class="pref-btn border border-slate-200 dark:border-slate-700 py-2.5 rounded-xl text-[10px] font-bold text-slate-700 dark:text-slate-200">Boy</button>
+                        <button onclick="setSplashPref('pref', 'bachelor_girl')" class="pref-btn border border-slate-200 dark:border-slate-700 py-2.5 rounded-xl text-[10px] font-bold text-slate-700 dark:text-slate-200">Girl</button>
+                    </div>
+                </div>
+
+                <button onclick="startBrowsing()" class="w-full bg-blue-600 text-white font-bold py-3.5 rounded-2xl shadow-xl shadow-blue-500/30 transition-transform active:scale-95">
+                    Show Properties
+                </button>
+                <button onclick="startBrowsing(true)" class="text-slate-400 text-[11px] font-bold uppercase tracking-widest hover:text-blue-500 transition-colors">Skip Setup</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Navigation Bar -->
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 h-14 flex justify-between items-center">
+            <div class="flex items-center gap-2 cursor-pointer" onclick="location.reload()">
+                <div class="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold shadow-md shadow-blue-500/20">VH</div>
+                <span class="font-bold text-lg hidden sm:block text-slate-800 dark:text-white">Rentals</span>
+            </div>
+            <div class="flex items-center gap-2 md:gap-3">
+                <button onclick="toggleTheme()" class="w-9 h-9 rounded-full flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    <i class="fas fa-moon"></i>
+                </button>
+                <a href="tel:9825154001" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-full text-xs font-bold shadow-md shadow-blue-500/20 flex items-center gap-2 transition-transform active:scale-95">
+                    <i class="fas fa-phone-alt"></i> <span class="hidden sm:inline">Call Support</span>
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="pt-20 px-4 max-w-7xl mx-auto">
+        <!-- Modern Filter Section -->
+        <div class="mb-6 space-y-3">
+            <div class="flex items-center justify-between">
+                <p class="text-slate-400 text-xs font-bold uppercase tracking-widest" id="listing-count">Searching...</p>
+                <button onclick="resetFilters()" class="text-blue-600 dark:text-blue-400 text-[10px] font-black uppercase tracking-tighter hover:underline">Reset Filters</button>
+            </div>
+
+            <div class="flex overflow-x-auto gap-2 pb-1 hide-scrollbar">
+                <!-- Locality/Area Filter -->
+                <div class="relative shrink-0">
+                    <select id="f-area" onchange="applyFilters()" class="appearance-none bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 rounded-xl text-xs font-bold pr-8 outline-none text-slate-800 dark:text-slate-100">
+                        <option value="">All Areas</option>
+                    </select>
+                    <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none"></i>
+                </div>
+                
+                <!-- BHK Filter -->
+                <div class="relative shrink-0">
+                    <select id="f-bhk" onchange="applyFilters()" class="appearance-none bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-2 rounded-xl text-xs font-bold pr-8 outline-none text-slate-800 dark:text-slate-100">
+                        <option value="">Any BHK</option>
+                        <option value="1">1 BHK</option>
+                        <option value="2">2 BHK</option>
+                        <option value="3">3 BHK</option>
+                        <option value="4">4+ BHK</option>
+                    </select>
+                    <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 pointer-events-none"></i>
+                </div>
+
+                <!-- Tenant Type Multi-Selection Filter -->
+                <div class="relative shrink-0">
+                    <select id="f-tenant" onchange="applyFilters()" class="appearance-none bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold pr-8 outline-none hover:bg-blue-700 cursor-pointer">
+                        <option value="">Tenant Type</option>
+                        <option value="family">Family</option>
+                        <option value="bachelor_boy">Boys Only</option>
+                        <option value="bachelor_girl">Girls Only</option>
+                    </select>
+                    <i class="fas fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-white/70 pointer-events-none"></i>
+                </div>
+            </div>
+
+            <!-- Rent Budget Range Slider -->
+            <div class="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center gap-4 shadow-sm">
+                <div class="shrink-0 flex flex-col">
+                    <span class="text-[9px] font-black text-slate-400 uppercase leading-none mb-1">Max Rent</span>
+                    <span class="text-blue-600 dark:text-blue-400 font-extrabold text-xs" id="budget-display">Any</span>
+                </div>
+                <div class="flex-1 px-2">
+                    <input type="range" id="f-budget" min="2000" max="60000" step="1000" value="60000" 
+                        oninput="updateBudgetText(this.value)" onchange="applyFilters()"
+                        class="w-full h-1 bg-slate-100 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                </div>
+            </div>
+        </div>
+
+        <!-- Property Card Grid -->
+        <div id="grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-5 mb-24 animate-fade-in"></div>
+    </main>
+
+    <!-- Bottom Action Bar (Sticky WhatsApp Share) -->
+    <div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 sm:hidden">
+        <button onclick="sharePropertyList()" class="bg-whatsapp text-white px-6 py-2.5 rounded-full shadow-2xl flex items-center gap-2 font-bold text-xs transition-transform active:scale-95">
+            <i class="fab fa-whatsapp text-base"></i> Share List
+        </button>
+    </div>
+
+    <!-- Data Injection & Client Processing Scripts -->
+    <script>
+        // Mapping dynamic parameters rendered directly from Python/Django context
+        const allProperties = [
+            {% if properties %}
+                {% for property in properties %}
+                {
+                    id: {{ property.id }},
+                    title: "{{ property.property_name|escapejs }}",
+                    location: "{{ property.location|escapejs }}",
+                    area: "{{ property.area|escapejs }}",
+                    price: {{ property.price|floatformat:0 }},
+                    bhk: parseInt("{{ property.property_name }}".match(/\d+/)) || 2,
+                    dateAdded: "Added {{ property.created_at|date:'M d, Y' }}",
+                    tenantInfo: {
+                        isFamily: {{ property.suitable_for_family|yesno:"true,false" }},
+                        isBoy: {{ property.suitable_for_bachelors_boys|yesno:"true,false" }},
+                        isGirl: {{ property.suitable_for_bachelors_girls|yesno:"true,false" }},
+                        label: "{{ property.get_tenant_label|escapejs }}"
+                    },
+                    media: [
+                        {% for m in property.media.all %}
+                        { url: "{{ m.file.url }}", type: "{{ m.media_type }}" },
+                        {% endfor %}
+                    ]
+                },
+                {% endfor %}
+            {% else %}
+                // Fallback Mock elements for local dev environments
+                { id: 1, title: "2BHK in Ghatlodia", area: "Ghatlodia", price: 19000, bhk: 2, dateAdded: "Today", tenantInfo: { isFamily: true, isBoy: true, isGirl: false, label: "Family / Bachelors (Boys)" }, media: [] }
+            {% endif %}
+        ];
+
+        let splashSelections = { bhk: null, pref: null };
+
+        // Handle splash onboarding choice changes
+        function setSplashPref(key, val) {
+            splashSelections[key] = val;
+            const btns = document.querySelectorAll(`.${key}-btn`);
+            btns.forEach(b => b.classList.remove('bg-blue-600', 'text-white', 'border-blue-600', 'border-transparent'));
+            event.target.classList.add('bg-blue-600', 'text-white', 'border-transparent');
+        }
+
+        // Close overlay and update parameters
+        function startBrowsing(skip = false) {
+            sessionStorage.setItem('vh_onboarding_done', 'true');
+            const overlay = document.getElementById('onboarding-overlay');
+            overlay.style.opacity = '0';
+            setTimeout(() => {
+                overlay.style.display = 'none';
+            }, 400);
+            document.body.classList.remove('splash-active');
+            
+            if(!skip) {
+                if(splashSelections.bhk) document.getElementById('f-bhk').value = splashSelections.bhk;
+                if(splashSelections.pref) document.getElementById('f-tenant').value = splashSelections.pref;
+            }
+            applyFilters();
+        }
+
+        // Synchronize numeric price display with slider values
+        function updateBudgetText(val) {
+            const display = document.getElementById('budget-display');
+            if (val >= 60000) display.innerText = "Any";
+            else display.innerText = "₹" + parseInt(val).toLocaleString('en-IN');
+        }
+
+        // Toggle Dark/Light color schemes
+        function toggleTheme() {
+            document.documentElement.classList.toggle('dark');
+            localStorage.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+        }
+
+        // Reset all filter controls back to default
+        function resetFilters() {
+            document.getElementById('f-area').value = "";
+            document.getElementById('f-bhk').value = "";
+            document.getElementById('f-tenant').value = "";
+            document.getElementById('f-budget').value = "60000";
+            updateBudgetText(60000);
+            applyFilters();
+        }
+
+        // Evaluates matching conditions and triggers card updates
+        function applyFilters() {
+            const area = document.getElementById('f-area').value;
+            const bhk = document.getElementById('f-bhk').value;
+            const tenant = document.getElementById('f-tenant').value;
+            const budget = parseInt(document.getElementById('f-budget').value);
+
+            const filtered = allProperties.filter(p => {
+                let matches = true;
+                if (area && p.area !== area) matches = false;
+                if (bhk && p.bhk.toString() !== bhk) matches = false;
+                if (budget < 60000 && p.price > budget) matches = false;
+                
+                // Granular tenant suitability category matching rules
+                if (tenant === 'family' && !p.tenantInfo.isFamily) matches = false;
+                if (tenant === 'bachelor_boy' && !p.tenantInfo.isBoy) matches = false;
+                if (tenant === 'bachelor_girl' && !p.tenantInfo.isGirl) matches = false;
+                
+                return matches;
+            });
+
+            renderGrid(filtered);
+        }
+
+        // Build grid layout and inject dynamic properties elements
+        function renderGrid(props) {
+            const grid = document.getElementById('grid');
+            const countLabel = document.getElementById('listing-count');
+            countLabel.innerText = `${props.length} Properties`;
+
+            if (props.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full py-24 text-center">
+                        <i class="fa-regular fa-folder-open text-slate-300 dark:text-slate-700 text-3xl mb-3"></i>
+                        <p class="text-xs font-bold uppercase tracking-widest text-slate-400">No Matches Found</p>
+                    </div>`;
+                return;
+            }
+
+            grid.innerHTML = props.map(p => {
+                // Determine cover media to show
+                const firstMedia = p.media && p.media.length > 0 ? p.media[0] : { url: 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=400&q=80', type: 'IMAGE' };
+                
+                let mediaHtml = '';
+                if(firstMedia.type === 'VIDEO') {
+                    mediaHtml = `<video src="${firstMedia.url}" muted autoplay loop playsinline class="media-preview"></video>`;
+                } else {
+                    mediaHtml = `<img src="${firstMedia.url}" class="media-preview" alt="${p.title}" loading="lazy">`;
+                }
+
+                return `
+                    <div class="property-card bg-white dark:bg-slate-900 rounded-2xl overflow-hidden border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col relative" onclick="window.location.href='/property/${p.id}/'">
+                        <div class="aspect-[4/3] w-full overflow-hidden relative bg-slate-100 dark:bg-slate-800">
+                            ${mediaHtml}
+                            <div class="absolute top-2 left-2 flex flex-col gap-1 z-10">
+                                <span class="bg-blue-600 text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-tighter shadow-md w-max">${p.bhk} BHK</span>
+                                <span class="bg-white/95 dark:bg-slate-800/95 text-slate-800 dark:text-white text-[7px] font-bold px-1.5 py-0.5 rounded-full shadow-sm truncate max-w-[120px]" title="${p.tenantInfo.label}">${p.tenantInfo.label}</span>
+                            </div>
+                        </div>
+                        
+                        <div class="p-2.5 md:p-3 flex flex-col flex-1">
+                            <div class="flex items-baseline justify-between mb-0.5">
+                                <span class="text-blue-600 dark:text-blue-400 font-extrabold text-sm md:text-base">₹${p.price.toLocaleString('en-IN')}</span>
+                                <span class="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">${p.dateAdded}</span>
+                            </div>
+                            <h3 class="text-[10px] md:text-xs font-bold text-slate-800 dark:text-slate-100 line-clamp-1 mb-2 leading-tight">${p.title}</h3>
+                            
+                            <div class="mt-auto pt-2 border-t border-slate-50 dark:border-slate-800 flex items-center gap-1 opacity-70 text-slate-500 dark:text-slate-400">
+                                <i class="fas fa-location-dot text-blue-500 text-[8px]"></i>
+                                <span class="text-[9px] font-semibold truncate uppercase tracking-tighter">${p.area}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // WhatsApp sharing composition
+        function sharePropertyList() {
+            const msg = `Check out these properties at VH Rentals!\n\n${allProperties.slice(0, 3).map(p => `🏠 ${p.title}\n💸 ₹${p.price.toLocaleString('en-IN')}\n📍 ${p.area}`).join('\n\n')}\n\nView more: ${window.location.href}`;
+            window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
+        }
+
+        window.onload = () => {
+            // Verify if onboarding step can be auto-skipped
+            if (sessionStorage.getItem('vh_onboarding_done')) {
+                const overlay = document.getElementById('onboarding-overlay');
+                overlay.style.display = 'none';
+                document.body.classList.remove('splash-active');
+            }
+
+            // Extract unique active Areas for search list
+            const areas = [...new Set(allProperties.map(p => p.area))].sort();
+            const areaFilter = document.getElementById('f-area');
+            areas.forEach(a => {
+                const opt = document.createElement('option');
+                opt.value = a;
+                opt.innerText = a;
+                areaFilter.appendChild(opt);
+            });
+            
+            if (localStorage.theme === 'dark') {
+                document.documentElement.classList.add('dark');
+            }
+            applyFilters();
+        };
+    </script>
+</body>
+</html>

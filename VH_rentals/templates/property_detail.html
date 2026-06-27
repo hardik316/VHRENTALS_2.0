@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VH Rentals | {{ property.property_name }}</title>
+
+    <!-- Open Graph / Facebook / WhatsApp Rich Share Cards -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="{{ request.build_absolute_uri }}">
+    <meta property="og:title" content="VH Rentals | {{ property.property_name }} - ₹{{ property.price|floatformat:0 }}/month">
+
+    <!-- Twitter / Instagram Rich Share Cards -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:url" content="{{ request.build_absolute_uri }}">
+    <meta name="twitter:title" content="VH Rentals | {{ property.property_name }} - ₹{{ property.price|floatformat:0 }}/month">
+
+    <!-- Resolve and inject absolute media cover image URL for metadata crawlers -->
+    {% if property.media.exists %}
+        {% with last_media=property.media.last %}
+            {% if last_media.media_type == 'VIDEO' %}
+                {% if last_media.thumbnail %}
+                    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.thumbnail.url }}">
+                    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.thumbnail.url }}">
+                {% elif last_media.screenshot %}
+                    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.screenshot.url }}">
+                    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.screenshot.url }}">
+                {% elif last_media.poster_image %}
+                    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.poster_image.url }}">
+                    <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.poster_image.url }}">
+                {% else %}
+                    <!-- Fallback: Loop to find the last valid static IMAGE in the media gallery -->
+                    {% for m in property.media.all reversed %}
+                        {% if m.media_type == 'IMAGE' %}
+                            <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ m.file.url }}">
+                            <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{{ m.file.url }}">
+                        {% endif %}
+                    {% endfor %}
+                {% endif %}
+            {% else %}
+                <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.file.url }}">
+                <meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{{ last_media.file.url }}">
+            {% endif %}
+            <meta property="og:image:width" content="1200">
+            <meta property="og:image:height" content="630">
+        {% endwith %}
+    {% else %}
+        <meta property="og:image" content="https://placehold.co/1200x630/2563eb/ffffff?text=VH+Rentals+Property">
+        <meta name="twitter:image" content="https://placehold.co/1200x630/2563eb/ffffff?text=VH+Rentals+Property">
+    {% endif %}
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#2563eb',
+                        secondary: '#64748b',
+                        accent: '#f59e0b',
+                        whatsapp: '#25D366'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght=300;400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased pb-24">
+
+    <!-- Sticky Navigation Bar -->
+    <nav class="fixed top-0 left-0 right-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-100 dark:border-slate-800">
+        <div class="max-w-4xl mx-auto px-4 h-14 flex justify-between items-center">
+            <button onclick="handleBack()" class="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors">
+                <i class="fa-solid fa-arrow-left"></i>
+                <span>Back</span>
+            </button>
+            <div class="flex items-center gap-2">
+                <a href="tel:9825154001" class="text-blue-600 dark:text-blue-400 p-2 text-lg hover:scale-105 active:scale-95 transition-transform">
+                    <i class="fa-solid fa-phone"></i>
+                </a>
+                <!-- Dynamic Property Share Action -->
+                <button onclick="sharePropertyDetails()" class="text-indigo-600 dark:text-indigo-400 p-2 text-lg hover:scale-105 active:scale-95 transition-transform" title="Share Property Details">
+                    <i class="fa-solid fa-share-nodes"></i>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Custom Elegant Share Toast Notification (Strictly no alert() calls) -->
+    <div id="share-toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 dark:bg-white/95 text-white dark:text-slate-900 px-6 py-3 rounded-full shadow-2xl text-xs font-bold tracking-wide flex items-center gap-2.5 transition-all duration-300 transform translate-y-12 opacity-0 pointer-events-none">
+        <i class="fa-solid fa-circle-check text-emerald-500 text-sm"></i>
+        <span>Copied to Clipboard! Opening WhatsApp...</span>
+    </div>
+
+    <!-- Main Content Container -->
+    <main class="pt-20 px-4 max-w-4xl mx-auto space-y-6">
+
+        <!-- Fixed Portrait Image Gallery with Sliding Animation -->
+        <div class="bg-white dark:bg-slate-900 rounded-[2rem] overflow-hidden border border-slate-100 dark:border-slate-800 shadow-sm">
+
+            <!-- Strict Aspect Ratio Portrait Contain Box -->
+            <div class="relative w-full max-w-md mx-auto aspect-[3/4] md:aspect-[4/5] bg-black overflow-hidden flex items-center justify-center">
+
+                <!-- Sliding Media Track Container (Flex layout translates along X axis) -->
+                <div id="media-track" class="absolute inset-0 flex transition-transform duration-500 ease-in-out">
+                    {% if property.media.exists %}
+                        {% for m in property.media.all %}
+                            <div class="w-full h-full flex-shrink-0 flex items-center justify-center bg-black">
+                                {% if m.media_type == 'VIDEO' %}
+                                    <video class="main-video w-full h-full object-contain" src="{{ m.file.url }}" controls muted playsinline></video>
+                                {% else %}
+                                    <img class="w-full h-full object-contain" src="{{ m.file.url }}" alt="Property Asset" loading="lazy">
+                                {% endif %}
+                            </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="w-full h-full flex items-center justify-center text-center text-slate-400 bg-slate-950">
+                            <div>
+                                <i class="fa-regular fa-image text-4xl mb-2"></i>
+                                <p class="text-xs font-bold uppercase tracking-wider">No Media Loaded</p>
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+
+                <!-- Side Navigation Control Arrows -->
+                {% if property.media.count > 1 %}
+                <button onclick="prevSlide()" class="absolute left-4 top-1/2 -translate-y-1/2 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 w-10 h-10 rounded-full flex items-center justify-center shadow-md text-slate-700 dark:text-slate-200 transition-all z-10">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <button onclick="nextSlide()" class="absolute right-4 top-1/2 -translate-y-1/2 bg-white/80 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 w-10 h-10 rounded-full flex items-center justify-center shadow-md text-slate-700 dark:text-slate-200 transition-all z-10">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+                {% endif %}
+            </div>
+
+            <!-- Horizontal Thumbnail Bar -->
+            {% if property.media.count > 1 %}
+            <div id="thumbnail-scroller" class="p-4 border-t border-slate-100 dark:border-slate-800 overflow-x-auto flex gap-3 hide-scrollbar">
+                {% for m in property.media.all %}
+                <div
+                    data-thumbnail-index="{{ forloop.index0 }}"
+                    onclick="selectSlide({{ forloop.index0 }})"
+                    class="thumbnail-item w-20 h-16 rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-800 flex-shrink-0 cursor-pointer border-2 border-transparent transition-all">
+                    {% if m.media_type == 'VIDEO' %}
+                        <div class="w-full h-full flex items-center justify-center bg-slate-950 text-white text-xs">
+                            <i class="fa-solid fa-play"></i>
+                        </div>
+                    {% else %}
+                        <img src="{{ m.file.url }}" class="w-full h-full object-cover" loading="lazy">
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Quick Summary Header -->
+        <div class="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <span class="px-3 py-1 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[10px] font-black uppercase tracking-wider rounded-full">
+                        {{ property.get_type_display }}
+                    </span>
+                    <h1 class="text-2xl md:text-3xl font-black mt-2 leading-tight text-slate-800 dark:text-white">{{ property.property_name }}</h1>
+                    <p class="text-slate-400 text-xs font-semibold flex items-center gap-1.5 mt-1">
+                        <i class="fa-solid fa-location-dot text-blue-500"></i>
+                        <span>{{ property.location }}, {{ property.area }}</span>
+                    </p>
+                </div>
+                <div class="bg-blue-50 dark:bg-blue-950/40 px-6 py-4 rounded-3xl shrink-0 flex flex-col items-center md:items-end">
+                    <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Monthly Rent</span>
+                    <span class="text-blue-600 dark:text-blue-400 text-2xl font-black leading-none">₹{{ property.price|floatformat:0 }}</span>
+                </div>
+            </div>
+
+            <!-- Price Breakdown Grid -->
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-3 pt-6 border-t border-slate-100 dark:border-slate-800 text-xs">
+                <div class="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-2xl flex flex-col">
+                    <span class="text-slate-400 font-bold uppercase tracking-wider text-[9px] mb-1">Security Deposit</span>
+                    <span class="text-slate-800 dark:text-white font-extrabold text-sm">₹{{ property.deposit|floatformat:0 }}</span>
+                </div>
+                <div class="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-2xl flex flex-col">
+                    <span class="text-slate-400 font-bold uppercase tracking-wider text-[9px] mb-1">Brokerage</span>
+                    <span class="text-slate-800 dark:text-white font-extrabold text-sm">{{ property.brokerage }}</span>
+                </div>
+                <div class="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-2xl flex flex-col col-span-2 md:col-span-1">
+                    <span class="text-slate-400 font-bold uppercase tracking-wider text-[9px] mb-1">Tenant Preference</span>
+                    <span class="text-indigo-600 dark:text-indigo-400 font-extrabold text-sm">{{ property.get_tenant_label }}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Description Card -->
+        <div class="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-3">
+            <h3 class="text-sm font-black uppercase tracking-widest text-slate-400">Description</h3>
+            <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-line">{{ property.description }}</p>
+        </div>
+
+        <!-- Amenities Highlights Section -->
+        <div class="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+            <h3 class="text-sm font-black uppercase tracking-widest text-slate-400 mb-6">Amenity Specifications</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+
+                <!-- Floor Detail Badge -->
+                {% if property.property_floor %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-stairs"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Floor</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">{{ property.property_floor }} / {{ property.total_floors|default:"Total" }}</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Lift Badge -->
+                {% if property.has_lift %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-elevator"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Lift</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">Yes, Available</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Parking Space Specification -->
+                {% if property.parking_type != 'NONE' %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-square-p"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Parking Space</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate" title="{{ property.get_parking_type_display }}">{{ property.get_parking_type_display }}</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Modular Kitchen Specification -->
+                {% if property.has_modular_kitchen %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-kitchen-set"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Kitchen</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">Modular Style</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Air Conditioner Count -->
+                {% if property.ac_count > 0 %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-cyan-100 dark:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-wind"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Air Conditioner</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">{{ property.ac_count }} Units Fitted</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Bed Counter Specification -->
+                {% if property.bed_count > 0 %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-bed"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Bedrooms / Beds</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">{{ property.bed_count }} Beds Provided</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Sofa Seater Counter -->
+                {% if property.sofa_count > 0 %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-couch"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Living Sofa</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">{{ property.sofa_count }} Seater Sofa</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Fitted Wardrobes Counter -->
+                {% if property.wardrobe_count > 0 %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-slate-100 dark:bg-slate-850 text-slate-600 dark:text-slate-300 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-door-closed"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Wardrobes</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">{{ property.wardrobe_count }} Fitted Cabinets</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Geyser Counter Badge -->
+                {% if property.geyser_count > 0 %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-temperature-three-quarters"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Hot Water</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">{{ property.geyser_count }} Geysers Installed</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Refrigerator Feature -->
+                {% if property.has_fridge %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-sky-100 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-snowflake"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Refrigerator</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">Refrigerator Included</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Laundry Washing Machine Feature -->
+                {% if property.has_washing_machine %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-teal-100 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-soap"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Laundry</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">Washing Machine</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- TV Feature -->
+                {% if property.has_tv %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-violet-100 dark:bg-violet-900/30 text-violet-600 dark:text-violet-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-tv"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Entertainment</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">TV Set Included</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Wi-Fi Feature -->
+                {% if property.has_wifi %}
+                <div class="flex items-center gap-4 p-4 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-100 dark:border-slate-800">
+                    <div class="w-12 h-12 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center text-lg flex-shrink-0">
+                        <i class="fa-solid fa-wifi"></i>
+                    </div>
+                    <div class="flex flex-col min-w-0">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider leading-none mb-1">Broadband</span>
+                        <span class="text-sm font-bold text-slate-800 dark:text-white truncate">Wi-Fi Installed</span>
+                    </div>
+                </div>
+                {% endif %}
+
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Bottom Action Bar (Sticky Quick Call & WhatsApp Support with Dynamic Link Messaging) -->
+    <div class="fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 z-50 py-4 px-6 shadow-[0_-4px_24px_rgba(0,0,0,0.05)]">
+        <div class="max-w-4xl mx-auto flex items-center gap-4">
+            <a href="tel:9825154001" class="flex-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-white text-center py-4 rounded-2xl font-bold transition-all flex items-center justify-center gap-2">
+                <i class="fa-solid fa-phone"></i>
+                <span>Direct Call</span>
+            </a>
+            <a id="bottom-whatsapp" href="#" target="_blank" class="flex-1 bg-whatsapp text-white text-center py-4 rounded-2xl font-bold hover:opacity-90 transition-all flex items-center justify-center gap-2">
+                <i class="fa-brands fa-whatsapp text-lg"></i>
+                <span>WhatsApp Support</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- Media Swapper and Sliding Animation JavaScript -->
+    <script>
+        // Inject slide configurations dynamically
+        const mediaItems = [
+            {% if property.media.exists %}
+                {% for m in property.media.all %}
+                { url: "{{ m.file.url }}", type: "{{ m.media_type }}" },
+                {% endfor %}
+            {% endif %}
+        ];
+
+        let currentSlideIndex = 0;
+        let slideTimer = null;
+
+        // Smoothly translates horizontal track container to match index
+        function showSlide(index) {
+            index = parseInt(index);
+            if (isNaN(index) || mediaItems.length === 0) return;
+
+            // Boundary wrap-around
+            if (index >= mediaItems.length) currentSlideIndex = 0;
+            else if (index < 0) currentSlideIndex = mediaItems.length - 1;
+            else currentSlideIndex = index;
+
+            // Apply translation on CSS transform layer
+            const track = document.getElementById('media-track');
+            track.style.transform = `translateX(-${currentSlideIndex * 100}%)`;
+
+            // Control play/pause states on videos based on slide activity
+            const videos = document.querySelectorAll('.main-video');
+            videos.forEach((video, idx) => {
+                video.pause();
+                if (idx === currentSlideIndex) {
+                    video.currentTime = 0;
+                    video.play().catch(err => console.log("Autoplay blocked by client action", err));
+                }
+            });
+
+            // Sync visual thumbnail highlights
+            document.querySelectorAll('.thumbnail-item').forEach((thumb) => {
+                const thumbIdx = parseInt(thumb.getAttribute('data-thumbnail-index'));
+                if (thumbIdx === currentSlideIndex) {
+                    thumb.classList.add('border-blue-500');
+                    thumb.classList.remove('border-transparent');
+                    // Automatically scroll thumbnail container to center selected thumbnail
+                    thumb.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                } else {
+                    thumb.classList.remove('border-blue-500');
+                    thumb.classList.add('border-transparent');
+                }
+            });
+        }
+
+        function nextSlide() {
+            showSlide(currentSlideIndex + 1);
+            resetSlideshowTimer();
+        }
+
+        function prevSlide() {
+            showSlide(currentSlideIndex - 1);
+            resetSlideshowTimer();
+        }
+
+        function selectSlide(index) {
+            showSlide(index);
+            resetSlideshowTimer();
+        }
+
+        function startSlideshowTimer() {
+            slideTimer = setInterval(() => {
+                // If a video is playing, avoid shifting slides automatically
+                const activeVideo = document.querySelectorAll('.main-video')[currentSlideIndex];
+                if (activeVideo && !activeVideo.paused) {
+                    return;
+                }
+                showSlide(currentSlideIndex + 1);
+            }, 4000);
+        }
+
+        function resetSlideshowTimer() {
+            if (slideTimer) {
+                clearInterval(slideTimer);
+            }
+            startSlideshowTimer();
+        }
+
+        // --- MOBILE SWIPE GESTURES ---
+        let touchStartX = 0;
+        let touchEndX = 0;
+        const trackContainer = document.getElementById('media-track');
+
+        trackContainer.addEventListener('touchstart', e => {
+            touchStartX = e.changedTouches[0].screenX;
+        }, { passive: true });
+
+        trackContainer.addEventListener('touchend', e => {
+            touchEndX = e.changedTouches[0].screenX;
+            handleSwipe();
+        }, { passive: true });
+
+        function handleSwipe() {
+            const swipeThreshold = 50;
+            if (touchEndX < touchStartX - swipeThreshold) {
+                nextSlide(); // Swiped left -> Next Slide
+            } else if (touchEndX > touchStartX + swipeThreshold) {
+                prevSlide(); // Swiped right -> Prev Slide
+            }
+        }
+
+        // --- CONSTRUCT COMPREHENSIVE TEXT MESSAGE FOR SHARING ---
+        function getFormattedShareMessage() {
+            const title = "{{ property.property_name|escapejs }}";
+            const tenant = "{{ property.get_tenant_label|escapejs }}";
+            const price = "₹{{ property.price|floatformat:0 }}";
+            const url = window.location.href;
+
+            let amenities = [];
+            {% if property.property_floor %}
+                amenities.push("🏢 *Floor:* {{ property.property_floor }} / {{ property.total_floors|default:'Total' }}");
+            {% endif %}
+            {% if property.has_lift %}
+                amenities.push("🛗 *Lift:* Available");
+            {% endif %}
+            {% if property.parking_type != 'NONE' %}
+                amenities.push("🅿️ *Parking:* {{ property.get_parking_type_display }}");
+            {% endif %}
+            {% if property.has_modular_kitchen %}
+                amenities.push("🍳 *Kitchen:* Modular Style");
+            {% endif %}
+            {% if property.ac_count > 0 %}
+                amenities.push("❄️ *AC:* {{ property.ac_count }} Units Fitted");
+            {% endif %}
+            {% if property.bed_count > 0 %}
+                amenities.push("🛏️ *Bedrooms:* {{ property.bed_count }} Beds Provided");
+            {% endif %}
+            {% if property.sofa_count > 0 %}
+                amenities.push("🛋️ *Living Sofa:* {{ property.sofa_count }} Seater");
+            {% endif %}
+            {% if property.wardrobe_count > 0 %}
+                amenities.push("🚪 *Wardrobes:* {{ property.wardrobe_count }} Fitted Cabinets");
+            {% endif %}
+            {% if property.geyser_count > 0 %}
+                amenities.push("🚿 *Hot Water:* {{ property.geyser_count }} Geysers Installed");
+            {% endif %}
+            {% if property.has_fridge %}
+                amenities.push("🧊 *Refrigerator:* Fridge Included");
+            {% endif %}
+            {% if property.has_washing_machine %}
+                amenities.push("🧼 *Laundry:* Washing Machine");
+            {% endif %}
+            {% if property.has_tv %}
+                amenities.push("📺 *Entertainment:* TV Set Included");
+            {% endif %}
+            {% if property.has_wifi %}
+                amenities.push("📶 *Broadband:* Wi-Fi Installed");
+            {% endif %}
+
+            // Match layout formatting of image_b786e2.png precisely
+            const amenitiesText = amenities.map(item => `• ${item}`).join("\n");
+
+            return `*🏠 ${title}*\n\n` +
+                   `*👥 Tenant Type:* ${tenant}\n` +
+                   `*💰 Rent / per month:* ${price}\n\n` +
+                   `*✨ Amenities:*\n${amenitiesText}\n\n` +
+                   `*📞 Contact:* 9825154001\n\n` +
+                   `${url}`;
+        }
+
+        // Trigger native platform share overlay or clipboard fallback (No alert calls!)
+        function sharePropertyDetails() {
+            const shareText = getFormattedShareMessage();
+            const title = "VH Rentals | {{ property.property_name|escapejs }}";
+
+            if (navigator.share) {
+                navigator.share({
+                    title: title,
+                    text: shareText
+                    // Omitted redundant 'url' parameter to prevent duplicate links on iOS & Android system share sheets
+                }).catch(err => {
+                    console.log("Web Share cancelled, deploying fallback clipboard channel...", err);
+                    triggerFallbackClipboardShare(shareText);
+                });
+            } else {
+                triggerFallbackClipboardShare(shareText);
+            }
+        }
+
+        // Custom fallback copy system with slide-up toast notification
+        function triggerFallbackClipboardShare(text) {
+            const dummy = document.createElement("textarea");
+            document.body.appendChild(dummy);
+            dummy.value = text;
+            dummy.select();
+
+            try {
+                // Clipboard fallback executor (compliant with iframe constraints)
+                document.execCommand('copy');
+
+                // Trigger Slide-up toast animation
+                const toast = document.getElementById("share-toast");
+                toast.classList.remove("translate-y-12", "opacity-0");
+                toast.classList.add("translate-y-0", "opacity-100");
+
+                setTimeout(() => {
+                    toast.classList.remove("translate-y-0", "opacity-100");
+                    toast.classList.add("translate-y-12", "opacity-0");
+                }, 3000);
+            } catch (err) {
+                console.error("Clipboard copy failed:", err);
+            }
+
+            document.body.removeChild(dummy);
+
+            // Open WhatsApp sharing link in a new window automatically
+            setTimeout(() => {
+                const encodedMsg = encodeURIComponent(text);
+                window.open(`https://api.whatsapp.com/send?text=${encodedMsg}`, '_blank');
+            }, 1000);
+        }
+
+        // --- CONSTRUCT AUTO-LOAD WHATSAPP LINK ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Find and highlight active poster asset thumbnail on page load
+            {% for m in property.media.all %}
+                {% if m.is_poster %}
+                    currentSlideIndex = parseInt("{{ forloop.index0 }}") || 0;
+                {% endif %}
+            {% endfor %}
+            showSlide(currentSlideIndex);
+            startSlideshowTimer();
+
+            // Generate WhatsApp support text message
+            const propertyName = "{{ property.property_name|escapejs }}";
+            const propertyArea = "{{ property.area|escapejs }}";
+            const pageUrl = window.location.href;
+
+            const message = `Hello! I'm interested in VH Rentals property: "${propertyName}" in ${propertyArea}. Link: ${pageUrl}`;
+            const encodedMessage = encodeURIComponent(message);
+            const waHref = `https://api.whatsapp.com/send?phone=9825154001&text=${encodedMessage}`;
+
+            // Inject URLs into anchor layouts
+            document.getElementById('bottom-whatsapp').setAttribute('href', waHref);
+        });
+
+        function handleBack() {
+            // Bypass onboarding splash screen on home page
+            sessionStorage.setItem('vh_onboarding_done', 'true');
+
+            // Check if there is internal referrer history to go back to
+            if (document.referrer && document.referrer.includes(window.location.host)) {
+                window.history.back();
+            } else {
+                // Redirect directly to home page if arrived via external deep link
+                window.location.href = '/';
+            }
+        }
+    </script>
+</body>
+</html>
