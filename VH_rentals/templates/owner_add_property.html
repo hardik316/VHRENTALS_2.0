@@ -1,0 +1,495 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>VH Rentals | {% if admin_mode %}Admin · {% endif %}{% if edit_property %}Edit{% else %}Add{% endif %} Property</title>
+
+    <script>
+        if (localStorage.theme === 'dark') document.documentElement.classList.add('dark');
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/tailwindcss-cdn@3.4.10/tailwindcss.js"></script>
+    <script>
+        function applyTwConfig() {
+            if (window.tailwind) {
+                window.tailwind.config = {
+                    darkMode: 'class',
+                    theme: { extend: { colors: { primary: '#2563eb', secondary: '#64748b', accent: '#f59e0b', whatsapp: '#25D366' } } }
+                };
+            }
+        }
+        if (!window.tailwind) {
+            var fb = document.createElement('script');
+            fb.src = 'https://unpkg.com/tailwindcss-cdn@3.4.10/tailwindcss.js';
+            fb.onload = applyTwConfig;
+            document.head.appendChild(fb);
+        } else {
+            applyTwConfig();
+        }
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .pill-active { border-color: #2563eb !important; background-color: #2563eb !important; color: #ffffff !important; }
+        .role-card-active { border-color: #2563eb !important; background-color: rgba(37, 99, 235, 0.08) !important; }
+        .amenity-card input:checked + div { border-color: #2563eb; background-color: rgba(37, 99, 235, 0.08); color: #2563eb; }
+        .dark .amenity-card input:checked + div { color: #60a5fa; background-color: rgba(37, 99, 235, 0.2); }
+    </style>
+    <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+</head>
+<body class="vh-ui vh-property-form {% if admin_mode %}vh-admin-form{% endif %} bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased pb-24 md:pb-12">
+
+    <div id="form-toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-6 py-3 rounded-full shadow-2xl text-xs font-bold flex items-center gap-2 transition-all duration-300 translate-y-10 opacity-0 pointer-events-none">
+        <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-500"></i>
+        <span id="toast-msg">Saved!</span>
+    </div>
+
+    <header class="sticky top-0 z-40 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200/50 dark:border-slate-800">
+        <div class="max-w-4xl mx-auto px-4 h-16 flex justify-between items-center">
+            <a href="{% if admin_mode %}{% url 'admin_dashboard' %}{% else %}{% url 'owner_index' %}{% endif %}" class="flex items-center gap-2 text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-blue-600 transition-colors">
+                <i class="fa-solid fa-arrow-left"></i><span>Back</span>
+            </a>
+            <h1 class="font-extrabold text-base text-slate-800 dark:text-white">{% if admin_mode %}Admin · {% endif %}{% if edit_property %}Edit Property{% else %}Add Property{% endif %}</h1>
+            <button onclick="toggleTheme()" class="w-9 h-9 flex items-center justify-center bg-slate-100 dark:bg-slate-800 rounded-full text-slate-600 dark:text-slate-300">
+                <i class="fa-solid fa-moon"></i>
+            </button>
+        </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-4 pt-6">
+        <div class="mb-5">
+            {% if admin_mode %}<p class="vh-eyebrow">Admin / Listings</p>{% endif %}
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">{% if edit_property %}Update your listing{% else %}Let's list your property{% endif %}</h2>
+            <p class="vh-page-note mt-1">Complete the sections below. The details appear on the public Explore page after saving.</p>
+        </div>
+        <nav class="vh-form-steps mb-6" aria-label="Property form sections">
+            <a href="#role-section">01 · Your role</a><a href="#basic-section">02 · Property details</a><a href="#amenity-section">03 · Amenities</a><a href="#media-section">04 · Photos</a>
+        </nav>
+        <form id="owner-property-form" onsubmit="submitOwnerProperty(event)" class="space-y-6">
+            {% csrf_token %}
+            <input type="hidden" name="property_id" value="{{ edit_property.id|default:'' }}">
+            <input type="hidden" name="poster_index" id="poster-index" value="0">
+
+            <!-- STEP 1: OWNER OR AGENT -->
+            <section id="role-section" class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
+                <div class="flex items-center gap-3 mb-4">
+                    <span class="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center">1</span>
+                    <div>
+                        <h2 class="text-base font-extrabold">Are you an Owner or Agent? <span class="text-rose-500">*</span></h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Select your role first before filling property details</p>
+                    </div>
+                </div>
+                <input type="hidden" name="poster_role" id="poster-role" value="{{ edit_property.poster_role|default:'' }}">
+                <div class="grid grid-cols-2 gap-4">
+                    <button type="button" onclick="selectRole('OWNER', this)" data-role-card="OWNER" class="role-card p-5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 text-left transition-all hover:border-blue-400">
+                        <div class="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-house-user"></i></div>
+                        <p class="font-extrabold text-sm">Property Owner</p>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">I own this property</p>
+                    </button>
+                    <button type="button" onclick="selectRole('AGENT', this)" data-role-card="AGENT" class="role-card p-5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 text-left transition-all hover:border-blue-400">
+                        <div class="w-11 h-11 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-lg mb-3"><i class="fa-solid fa-user-tie"></i></div>
+                        <p class="font-extrabold text-sm">Real Estate Agent</p>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Listing on behalf of owner</p>
+                    </button>
+                </div>
+            </section>
+
+            <!-- STEP 2: BASIC INFORMATION -->
+            <section id="basic-section" class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm space-y-5">
+                <div class="flex items-center gap-3">
+                    <span class="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center">2</span>
+                    <h2 class="text-base font-extrabold">Basic Information</h2>
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Property Title / Name *</label>
+                    <input type="text" name="property_name" required value="{{ edit_property.property_name|default:'' }}" placeholder="e.g. 2 BHK Spacious Flat near Metro" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2 block">Property Type *</label>
+                    <input type="hidden" name="building_type" id="building-type" value="{{ edit_property.building_type|default:'FLAT' }}">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {% for val, label in building_choices %}
+                        <button type="button" onclick="selectBuildingType('{{ val }}', this)" data-btype="{{ val }}" class="btype-btn py-3 px-3 rounded-xl border-2 border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center justify-center gap-2 transition-all">
+                            {% if val == 'HOUSE' %}<i class="fa-solid fa-house"></i>
+                            {% elif val == 'FLAT' %}<i class="fa-solid fa-building"></i>
+                            {% elif val == 'BUNGLOW' %}<i class="fa-solid fa-house-chimney"></i>
+                            {% else %}<i class="fa-solid fa-city"></i>{% endif %}
+                            <span>{{ label }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1.5 block">Furnishing Status *</label>
+                        <input type="hidden" name="type" id="furnish-type" value="{{ edit_property.type|default:'SEMI' }}">
+                        <div class="grid grid-cols-3 gap-2">
+                            <button type="button" onclick="selectFurnish('FULL', this)" data-furnish="FULL" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all">Full</button>
+                            <button type="button" onclick="selectFurnish('SEMI', this)" data-furnish="SEMI" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all">Semi</button>
+                            <button type="button" onclick="selectFurnish('UNFURNISHED', this)" data-furnish="UNFURNISHED" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all">Unfurnished</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1.5 block">Targeted Tenant *</label>
+                        <input type="hidden" name="targeted_tenant" id="targeted-tenant" value="{{ tenant_combo|default:'ALL' }}">
+                        <button type="button" onclick="toggleTenantDropdown()" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between text-xs font-bold">
+                            <span id="tenant-dropdown-label" class="truncate">Any (Family & Bachelors)</span>
+                            <i id="tenant-dropdown-chevron" class="fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform"></i>
+                        </button>
+                        <div id="tenant-dropdown-panel" class="hidden mt-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden divide-y divide-slate-100 dark:divide-slate-700 text-xs">
+                            <button type="button" onclick="selectTenantOption('ALL', 'Any (Family & Bachelors)')" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-700 font-semibold">Any (Family & Bachelors)</button>
+                            <button type="button" onclick="selectTenantOption('FAMILY', 'Family Only')" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-700 font-semibold">Family Only</button>
+                            <button type="button" onclick="selectTenantOption('BACHELORS', 'Bachelors (Boys & Girls)')" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-700 font-semibold">Bachelors (Boys & Girls)</button>
+                            <button type="button" onclick="selectTenantOption('BACHELOR_BOYS', 'Bachelor Boys Only')" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-700 font-semibold">Bachelor Boys Only</button>
+                            <button type="button" onclick="selectTenantOption('BACHELOR_GIRLS', 'Bachelor Girls Only')" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-700 font-semibold">Bachelor Girls Only</button>
+                            <button type="button" onclick="selectTenantOption('FAMILY_GIRLS', 'Family & Bachelor Girls')" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-700 font-semibold">Family & Bachelor Girls</button>
+                            <button type="button" onclick="selectTenantOption('FAMILY_BOYS', 'Family & Bachelor Boys')" class="w-full text-left px-4 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-700 font-semibold">Family & Bachelor Boys</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Area / Locality *</label>
+                        <input type="text" name="area" required value="{{ edit_property.area|default:'' }}" placeholder="e.g. Satellite, Thaltej" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Full Location Address *</label>
+                        <input type="text" name="location" required value="{{ edit_property.location|default:'' }}" placeholder="Society name, street, landmark" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                    </div>
+                </div>
+                <div class="vh-map-input rounded-2xl p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <label for="location-link" class="text-xs font-extrabold text-slate-700 dark:text-slate-200"><i class="fa-solid fa-location-dot mr-1.5"></i> Property map link <span class="font-medium text-slate-400">(optional)</span></label>
+                        <a href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-blue-600 dark:text-blue-300"><i class="fa-solid fa-arrow-up-right-from-square mr-1"></i> Get link from Maps</a>
+                    </div>
+                    <input id="location-link" type="url" maxlength="500" name="location_link" value="{{ edit_property.location_link|default:'' }}" placeholder="https://maps.app.goo.gl/..." pattern="https://.*" class="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" autocomplete="url" inputmode="url">
+                    <p class="text-[11px] text-slate-500 mt-2">Paste a share link from Google Maps, Apple Maps, Waze or OpenStreetMap. Renters will see a <b>Directions</b> button on the listing.</p>
+                    {% if edit_property.location_link %}<a class="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 mt-2" href="{{ edit_property.location_link }}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-map"></i> Test existing map link</a>{% endif %}
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Monthly Rent (₹) *</label>
+                        <input type="number" name="price" id="prop-price" required min="1" step="0.01" value="{{ edit_property.price|default:'' }}" oninput="syncRentDefaults(this.value)" placeholder="18000" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-bold">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Security Deposit (₹) *</label>
+                        <input type="number" name="deposit" id="prop-deposit" required min="0" step="0.01" value="{{ edit_property.deposit|default:'' }}" placeholder="36000" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-bold">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Brokerage *</label>
+                        <input type="text" name="brokerage" id="prop-brokerage" required value="{{ edit_property.brokerage|default:'' }}" placeholder="e.g. 0 / 1 Month" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-bold">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Description *</label>
+                    <textarea name="description" rows="3" required placeholder="Highlight nearby landmarks, society amenities, rules..." class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium resize-none">{{ edit_property.description|default:'' }}</textarea>
+                </div>
+            </section>
+
+            <!-- STEP 3: AMENITIES & SPECIFICATIONS -->
+            <section id="amenity-section" class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
+                <div class="flex items-center gap-3">
+                    <span class="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center">3</span>
+                    <div>
+                        <h2 class="text-base font-extrabold">Amenities & Specifications</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Floor info, parking availability & included items</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="text-[11px] font-bold text-slate-500 uppercase block mb-1">Total Floors</label>
+                            <input type="text" name="total_floors" value="{{ edit_property.total_floors|default:'' }}" placeholder="e.g. 10" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold outline-none focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-bold text-slate-500 uppercase block mb-1">Your Floor</label>
+                            <input type="text" name="property_floor" value="{{ edit_property.property_floor|default:'' }}" placeholder="e.g. 4th" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-bold outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+
+                    <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                        <label class="text-[11px] font-bold text-slate-500 uppercase block mb-2">Parking Space</label>
+                        <input type="hidden" name="has_parking" id="has-parking" value="{% if edit_property and edit_property.parking_type != 'NONE' %}YES{% else %}NO{% endif %}">
+                        <input type="hidden" name="parking_type" id="parking-type-val" value="{{ edit_property.parking_type|default:'NONE' }}">
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button type="button" onclick="setParkingYesNo('YES')" id="park-yes-btn" class="py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center justify-center gap-2 transition-all">
+                                <i class="fa-solid fa-square-parking text-emerald-500"></i> Yes
+                            </button>
+                            <button type="button" onclick="setParkingYesNo('NO')" id="park-no-btn" class="py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-700 text-xs font-bold flex items-center justify-center gap-2 transition-all">
+                                <i class="fa-solid fa-ban text-slate-400"></i> No
+                            </button>
+                        </div>
+
+                        <div id="parking-subtype-box" class="hidden mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-700 flex flex-wrap gap-1.5">
+                            <button type="button" onclick="setParkingSubtype('BOTH', this)" data-psub="BOTH" class="psub-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 dark:border-slate-700">Both</button>
+                            <button type="button" onclick="setParkingSubtype('TWO_WHEELER', this)" data-psub="TWO_WHEELER" class="psub-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 dark:border-slate-700">2 Wheeler</button>
+                            <button type="button" onclick="setParkingSubtype('FOUR_WHEELER', this)" data-psub="FOUR_WHEELER" class="psub-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 dark:border-slate-700">4 Wheeler</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3 block">Furnishing & Appliances Count</label>
+                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 flex flex-col items-center">
+                            <i class="fa-solid fa-wind text-cyan-500 text-base mb-1"></i>
+                            <span class="text-xs font-bold mb-2">AC Units</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="stepCount('ac_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
+                                <input type="number" readonly name="ac_count" id="ac_count" value="{{ edit_property.ac_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <button type="button" onclick="stepCount('ac_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 flex flex-col items-center">
+                            <i class="fa-solid fa-bed text-rose-500 text-base mb-1"></i>
+                            <span class="text-xs font-bold mb-2">Beds</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="stepCount('bed_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
+                                <input type="number" readonly name="bed_count" id="bed_count" value="{{ edit_property.bed_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <button type="button" onclick="stepCount('bed_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 flex flex-col items-center">
+                            <i class="fa-solid fa-couch text-orange-500 text-base mb-1"></i>
+                            <span class="text-xs font-bold mb-2">Sofa Seats</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="stepCount('sofa_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
+                                <input type="number" readonly name="sofa_count" id="sofa_count" value="{{ edit_property.sofa_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <button type="button" onclick="stepCount('sofa_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 flex flex-col items-center">
+                            <i class="fa-solid fa-door-closed text-amber-600 text-base mb-1"></i>
+                            <span class="text-xs font-bold mb-2">Wardrobes</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="stepCount('wardrobe_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
+                                <input type="number" readonly name="wardrobe_count" id="wardrobe_count" value="{{ edit_property.wardrobe_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <button type="button" onclick="stepCount('wardrobe_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 flex flex-col items-center col-span-2 sm:col-span-1">
+                            <i class="fa-solid fa-temperature-three-quarters text-red-500 text-base mb-1"></i>
+                            <span class="text-xs font-bold mb-2">Geysers</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="stepCount('geyser_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
+                                <input type="number" readonly name="geyser_count" id="geyser_count" value="{{ edit_property.geyser_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <button type="button" onclick="stepCount('geyser_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3 block">Other Amenities</label>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_lift" class="hidden" {% if edit_property.has_lift %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-elevator text-lg"></i><span class="text-xs font-bold">Elevator / Lift</span></div></label>
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_modular_kitchen" class="hidden" {% if edit_property.has_modular_kitchen %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-kitchen-set text-lg"></i><span class="text-xs font-bold">Modular Kitchen</span></div></label>
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_fridge" class="hidden" {% if edit_property.has_fridge %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-snowflake text-lg"></i><span class="text-xs font-bold">Refrigerator</span></div></label>
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_tv" class="hidden" {% if edit_property.has_tv %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-tv text-lg"></i><span class="text-xs font-bold">Television</span></div></label>
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_washing_machine" class="hidden" {% if edit_property.has_washing_machine %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-soap text-lg"></i><span class="text-xs font-bold">Washing Machine</span></div></label>
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_wifi" class="hidden" {% if edit_property.has_wifi %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-wifi text-lg"></i><span class="text-xs font-bold">Wi-Fi Internet</span></div></label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- STEP 4: MEDIA UPLOAD -->
+            <section id="media-section" class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+                <div class="flex items-center gap-3">
+                    <span class="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center">4</span>
+                    <div>
+                        <h2 class="text-base font-extrabold">Photos & Videos</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Upload property photos or walkthrough videos</p>
+                    </div>
+                </div>
+
+                <label for="file-input" class="block border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-900/10 cursor-pointer transition-all">
+                    <input type="file" name="files" id="file-input" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.mp4,.webm,.mov" class="hidden">
+                    <i class="fa-solid fa-cloud-arrow-up text-blue-600 text-2xl mb-2"></i>
+                    <p class="text-sm font-bold">Tap to select photos & videos</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Tap the star icon to mark cover image</p>
+                </label>
+
+                {% if edit_property and edit_property.media.exists %}
+                <div class="space-y-2">
+                    <p class="text-xs font-bold text-slate-400 uppercase">Existing Media</p>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {% for m in edit_property.media.all %}
+                        <div class="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 aspect-square bg-slate-100 dark:bg-slate-800" id="existing-media-{{ m.id }}">
+                            {% if m.media_type == 'IMAGE' %}<img src="{{ m.file.url }}" class="w-full h-full object-cover">{% else %}<div class="w-full h-full flex items-center justify-center bg-slate-900 text-white"><i class="fa-solid fa-play"></i></div>{% endif %}
+                            <button type="button" onclick="deleteExistingMedia({{ m.id }})" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-rose-600 text-white text-xs flex items-center justify-center shadow"><i class="fa-solid fa-trash-can"></i></button>
+                            {% if m.is_poster %}<span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-blue-600 text-white text-[9px] font-bold">Cover</span>{% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+                <div id="new-media-preview" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+            </section>
+
+            <div class="flex gap-3">
+                <a href="{% url 'owner_index' %}" class="flex-1 text-center py-4 rounded-2xl bg-slate-200 dark:bg-slate-800 font-bold text-sm text-slate-700 dark:text-slate-200">Cancel</a>
+                <button type="submit" id="submit-prop-btn" class="flex-[2] py-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-xl shadow-blue-500/25 transition-transform active:scale-95">
+                    {% if edit_property %}Update Property{% else %}Publish Property{% endif %}
+                </button>
+            </div>
+        </form>
+    </main>
+
+    <script>
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        let selectedFiles = [];
+        let depositTouched = {{ edit_property|yesno:"true,false" }};
+        let brokerageTouched = {{ edit_property|yesno:"true,false" }};
+
+        const TENANT_LABELS = {
+            'ALL': 'Any (Family & Bachelors)', 'FAMILY': 'Family Only',
+            'BACHELORS': 'Bachelors (Boys & Girls)', 'BACHELOR_BOYS': 'Bachelor Boys Only',
+            'BACHELOR_GIRLS': 'Bachelor Girls Only', 'FAMILY_GIRLS': 'Family & Bachelor Girls',
+            'FAMILY_BOYS': 'Family & Bachelor Boys'
+        };
+
+        document.getElementById('prop-deposit').addEventListener('input', () => depositTouched = true);
+        document.getElementById('prop-brokerage').addEventListener('input', () => brokerageTouched = true);
+
+        function toggleTheme() { document.documentElement.classList.toggle('dark'); localStorage.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light'; }
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('form-toast'), icon = document.getElementById('toast-icon');
+            document.getElementById('toast-msg').innerText = msg;
+            icon.className = isError ? 'fa-solid fa-circle-exclamation text-rose-500' : 'fa-solid fa-circle-check text-emerald-500';
+            toast.classList.remove('translate-y-10', 'opacity-0');
+            setTimeout(() => toast.classList.add('translate-y-10', 'opacity-0'), 3000);
+        }
+        function selectRole(role, btn) {
+            document.getElementById('poster-role').value = role;
+            document.querySelectorAll('.role-card').forEach(c => c.classList.remove('role-card-active'));
+            if (btn) btn.classList.add('role-card-active');
+            if (!brokerageTouched) {
+                const rentVal = document.getElementById('prop-price').value;
+                document.getElementById('prop-brokerage').value = role === 'OWNER' ? '0' : (rentVal || '1 Month');
+            }
+        }
+        function selectBuildingType(val, btn) {
+            document.getElementById('building-type').value = val;
+            document.querySelectorAll('.btype-btn').forEach(b => b.classList.remove('pill-active'));
+            if (btn) btn.classList.add('pill-active');
+        }
+        function selectFurnish(val, btn) {
+            document.getElementById('furnish-type').value = val;
+            document.querySelectorAll('.furnish-btn').forEach(b => b.classList.remove('pill-active'));
+            if (btn) btn.classList.add('pill-active');
+        }
+        function toggleTenantDropdown() {
+            document.getElementById('tenant-dropdown-panel').classList.toggle('hidden');
+            document.getElementById('tenant-dropdown-chevron').classList.toggle('rotate-180');
+        }
+        function selectTenantOption(val, label) {
+            document.getElementById('targeted-tenant').value = val;
+            document.getElementById('tenant-dropdown-label').innerText = label;
+            document.getElementById('tenant-dropdown-panel').classList.add('hidden');
+            document.getElementById('tenant-dropdown-chevron').classList.remove('rotate-180');
+        }
+        function syncRentDefaults(val) {
+            if (!depositTouched) document.getElementById('prop-deposit').value = val;
+            if (!brokerageTouched) {
+                const role = document.getElementById('poster-role').value;
+                document.getElementById('prop-brokerage').value = role === 'OWNER' ? '0' : val;
+            }
+        }
+        function setParkingYesNo(choice) {
+            document.getElementById('has-parking').value = choice;
+            const yesBtn = document.getElementById('park-yes-btn'), noBtn = document.getElementById('park-no-btn'), subBox = document.getElementById('parking-subtype-box');
+            yesBtn.classList.remove('pill-active'); noBtn.classList.remove('pill-active');
+            if (choice === 'YES') {
+                yesBtn.classList.add('pill-active'); subBox.classList.remove('hidden');
+                const currentSub = document.getElementById('parking-type-val').value;
+                const nextSub = (currentSub && currentSub !== 'NONE') ? currentSub : 'BOTH';
+                setParkingSubtype(nextSub, document.querySelector(`.psub-btn[data-psub="${nextSub}"]`));
+            } else {
+                noBtn.classList.add('pill-active'); subBox.classList.add('hidden');
+                document.getElementById('parking-type-val').value = 'NONE';
+            }
+        }
+        function setParkingSubtype(val, btn) {
+            document.getElementById('parking-type-val').value = val;
+            document.querySelectorAll('.psub-btn').forEach(b => b.classList.remove('pill-active'));
+            if (btn) btn.classList.add('pill-active');
+        }
+        function stepCount(id, delta) {
+            const inp = document.getElementById(id);
+            inp.value = Math.max(0, (parseInt(inp.value) || 0) + delta);
+        }
+
+        document.getElementById('file-input').addEventListener('change', (e) => {
+            selectedFiles = Array.from(e.target.files).map((f, idx) => ({
+                index: idx, name: f.name, isImage: f.type.startsWith('image/'), url: f.type.startsWith('image/') ? URL.createObjectURL(f) : null
+            }));
+            document.getElementById('poster-index').value = '0';
+            renderNewMedia();
+        });
+        function setPoster(idx) { document.getElementById('poster-index').value = idx; renderNewMedia(); }
+        function safeOwnerText(value) { return String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+        function renderNewMedia() {
+            const box = document.getElementById('new-media-preview'), posterIdx = parseInt(document.getElementById('poster-index').value) || 0;
+            box.innerHTML = selectedFiles.map(f => {
+                const isCover = f.index === posterIdx;
+                return `<div class="relative rounded-xl overflow-hidden border-2 ${isCover ? 'border-blue-600' : 'border-slate-200 dark:border-slate-700'} aspect-square bg-slate-100 dark:bg-slate-800">${f.isImage ? `<img src="${f.url}" class="w-full h-full object-cover">` : `<div class="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-white p-2 text-center"><i class="fa-solid fa-video mb-1"></i><span class="text-[10px] truncate w-full">${safeOwnerText(f.name)}</span></div>`}<button type="button" onclick="setPoster(${f.index})" class="absolute top-2 right-2 w-7 h-7 rounded-full ${isCover ? 'bg-blue-600 text-white' : 'bg-black/40 text-white/80'} text-xs flex items-center justify-center shadow"><i class="fa-solid fa-star"></i></button>${isCover ? `<span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-blue-600 text-white text-[9px] font-bold">Cover</span>` : ''}</div>`;
+            }).join('');
+        }
+        async function deleteExistingMedia(mediaId) {
+            if (!window.confirm('Delete this photo/video permanently?')) return;
+            try {
+                const res = await fetch(`{% if admin_mode %}/admn/media/delete/{% else %}/owner/media/delete/{% endif %}${mediaId}/`, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': csrfToken } });
+                if ((await res.json()).status === 'success') { document.getElementById(`existing-media-${mediaId}`)?.remove(); showToast("Media removed."); }
+            } catch (err) { showToast("Failed to delete media.", true); }
+        }
+        async function submitOwnerProperty(e) {
+            e.preventDefault();
+            if (!document.getElementById('poster-role').value) {
+                showToast("Please select whether you are an Owner or Agent first.", true);
+                document.getElementById('role-section').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
+            const btn = document.getElementById('submit-prop-btn');
+            btn.disabled = true; btn.innerText = "Saving...";
+            try {
+                const res = await fetch('{% if admin_mode %}{% url "save_property" %}{% else %}{% url "owner_save_property" %}{% endif %}', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'X-CSRFToken': csrfToken }, body: new FormData(e.target)
+                });
+                const data = await res.json();
+                if (data.status === 'success') { showToast(data.review_status === "PENDING" ? "Submitted for admin review. Not yet public." : "Property saved successfully!"); setTimeout(() => window.location.href = '{% if admin_mode %}{% url "admin_dashboard" %}{% else %}{% url "owner_index" %}{% endif %}', 800); }
+                else { showToast(data.error || "Could not save property.", true); btn.disabled = false; btn.innerText = "{% if edit_property %}Update Property{% else %}Publish Property{% endif %}"; }
+            } catch (err) { showToast("Network error while saving.", true); btn.disabled = false; btn.innerText = "{% if edit_property %}Update Property{% else %}Publish Property{% endif %}"; }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const initRole = document.getElementById('poster-role').value;
+            if (initRole) selectRole(initRole, document.querySelector(`.role-card[data-role-card="${initRole}"]`));
+            const initBType = document.getElementById('building-type').value || 'FLAT';
+            selectBuildingType(initBType, document.querySelector(`.btype-btn[data-btype="${initBType}"]`));
+            const initFurnish = document.getElementById('furnish-type').value || 'SEMI';
+            selectFurnish(initFurnish, document.querySelector(`.furnish-btn[data-furnish="${initFurnish}"]`));
+            const initTenant = document.getElementById('targeted-tenant').value || 'ALL';
+            document.getElementById('tenant-dropdown-label').innerText = TENANT_LABELS[initTenant] || 'Any (Family & Bachelors)';
+            setParkingYesNo(document.getElementById('has-parking').value || 'NO');
+        });
+    </script>
+</body>
+</html>

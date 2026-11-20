@@ -1,0 +1,174 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>VH Rentals | My Profile</title>
+
+    <script>
+        if (localStorage.theme === 'dark') document.documentElement.classList.add('dark');
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/tailwindcss-cdn@3.4.10/tailwindcss.js"></script>
+    <script>
+        function applyTwConfig() {
+            if (window.tailwind) {
+                window.tailwind.config = {
+                    darkMode: 'class',
+                    theme: { extend: { colors: { primary: '#2563eb', secondary: '#64748b', accent: '#f59e0b', whatsapp: '#25D366' } } }
+                };
+            }
+        }
+        if (!window.tailwind) {
+            var fb = document.createElement('script');
+            fb.src = 'https://unpkg.com/tailwindcss-cdn@3.4.10/tailwindcss.js';
+            fb.onload = applyTwConfig;
+            document.head.appendChild(fb);
+        } else {
+            applyTwConfig();
+        }
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-tap-highlight-color: transparent; }
+    </style>
+    <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+</head>
+<body class="vh-ui vh-profile bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased pb-24 md:pb-12">
+
+    <div id="profile-toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-6 py-3 rounded-full shadow-2xl text-xs font-bold flex items-center gap-2 transition-all duration-300 translate-y-10 opacity-0 pointer-events-none">
+        <i class="fa-solid fa-circle-check text-emerald-500"></i>
+        <span id="profile-toast-msg">Profile updated!</span>
+    </div>
+
+    <header class="sticky top-0 z-40 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200/50 dark:border-slate-800">
+        <div class="max-w-3xl mx-auto px-4 h-16 flex justify-between items-center">
+            <a href="{% url 'home' %}" class="flex items-center gap-2 text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-blue-600 transition-colors">
+                <i class="fa-solid fa-arrow-left"></i><span>Back</span>
+            </a>
+            <h1 class="font-extrabold text-base text-slate-800 dark:text-white">My Profile</h1>
+            <button onclick="toggleTheme()" class="w-9 h-9 flex items-center justify-center bg-slate-100 dark:bg-slate-800 rounded-full text-slate-600 dark:text-slate-300">
+                <i class="fa-solid fa-moon"></i>
+            </button>
+        </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-4 pt-6 space-y-6">
+        <div class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-center gap-5">
+            <div class="w-20 h-20 rounded-3xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center text-3xl font-black shadow-lg shadow-blue-500/20 shrink-0">
+                {{ profile_name|slice:":1"|upper }}
+            </div>
+            <div class="flex-1 text-center sm:text-left">
+                <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">{{ profile_name }}</h2>
+                <p class="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">{% if profile_phone %} • {{ profile_phone }}{% endif %}</p>
+                <div class="flex flex-wrap justify-center sm:justify-start gap-2 mt-3">
+                    <a href="{% url 'home' %}?favorites=1" class="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-1.5">
+                        <i class="fa-solid fa-heart"></i> {{ fav_count }} Saved
+                    </a>
+                    <a href="{% url 'owner_index' %}" class="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 text-xs font-bold flex items-center gap-1.5">
+                        <i class="fa-solid fa-building"></i> {{ my_prop_count }} My Properties
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="vh-owner-cta bg-gradient-to-br from-blue-600 to-indigo-700 rounded-[2rem] p-6 text-white shadow-xl shadow-blue-500/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="text-center sm:text-left">
+                <span class="inline-block px-2.5 py-1 rounded-lg bg-white/15 text-[10px] font-extrabold uppercase tracking-wider mb-2">Owner & Agent Mode</span>
+                <h3 class="text-lg font-extrabold leading-tight">Want to list or manage properties?</h3>
+                <p class="text-xs text-blue-100 mt-1">Open your Owner / Agent dashboard to add and manage your listings.</p>
+            </div>
+            <a href="{% url 'owner_index' %}" class="shrink-0 w-full sm:w-auto text-center bg-white text-blue-700 hover:bg-blue-50 px-6 py-3.5 rounded-2xl font-extrabold text-sm shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2">
+                <i class="fa-solid fa-user-tie"></i><span>Owner / Agent </span>
+            </a>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
+            <h3 class="text-base font-extrabold mb-5 flex items-center gap-2">
+                <i class="fa-solid fa-user-pen text-blue-600"></i><span>Account Details & Preferences</span>
+            </h3>
+            <form onsubmit="handleProfileSave(event)" class="space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Full Name</label>
+                        <input type="text" id="prof-name" required value="{{ profile_name }}" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Mobile Number</label>
+                        <input type="tel" id="prof-phone" required maxlength="13" value="{{ profile_phone }}" placeholder="10-digit mobile" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Preferred Area</label>
+                        <input type="text" id="prof-area" value="{{ customer.area|default:'' }}" placeholder="e.g. Satellite" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Preferred BHK</label>
+                        <select id="prof-bhk" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                            <option value="">Any BHK</option>
+                            {% for val, label in bhk_choices %}<option value="{{ val }}" {% if customer.bhk == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Tenant Type</label>
+                        <select id="prof-tenant" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                            <option value="">Any</option>
+                            {% for val, label in tenant_types %}<option value="{{ val }}" {% if customer.tenant_type == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <p id="prof-error" class="text-xs font-bold text-rose-500 hidden"></p>
+                <div class="pt-3 flex flex-col sm:flex-row gap-3">
+                    <button type="submit" id="save-prof-btn" class="flex-1 bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold py-3.5 rounded-xl shadow-lg transition-transform active:scale-95">Save Changes</button>
+
+                </div>
+            </form>
+            <form action="{% url 'api_logout' %}" method="POST" class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">{% csrf_token %}<button type="submit" class="w-full text-center border border-rose-200 dark:border-rose-900/60 text-rose-600 font-bold py-3 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-all"><i class="fa-solid fa-right-from-bracket mr-1.5"></i> Sign out</button></form>
+        </div>
+    </main>
+
+    <div class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 z-50 px-6 py-2">
+        <div class="flex justify-around items-center text-[10px] font-bold text-slate-400">
+            <a href="{% url 'home' %}" class="flex flex-col items-center gap-1 p-2 hover:text-blue-600 transition-colors"><i class="fa-solid fa-house text-lg mb-0.5"></i><span>Explore</span></a>
+            <a href="{% url 'home' %}?favorites=1" class="flex flex-col items-center gap-1 p-2 hover:text-rose-500 transition-colors"><i class="fa-solid fa-heart text-lg mb-0.5"></i><span>Saved</span></a>
+            <a href="{% url 'profile' %}" class="flex flex-col items-center gap-1 p-2 text-blue-600 dark:text-blue-400 font-extrabold"><i class="fa-solid fa-user text-lg mb-0.5"></i><span>Profile</span></a>
+        </div>
+    </div>
+
+    <script>
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        function toggleTheme() { document.documentElement.classList.toggle('dark'); localStorage.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light'; }
+        function showToast(msg) {
+            const toast = document.getElementById('profile-toast');
+            document.getElementById('profile-toast-msg').innerText = msg;
+            toast.classList.remove('translate-y-10', 'opacity-0');
+            setTimeout(() => toast.classList.add('translate-y-10', 'opacity-0'), 2800);
+        }
+        async function handleProfileSave(e) {
+            e.preventDefault();
+            const btn = document.getElementById('save-prof-btn'), err = document.getElementById('prof-error');
+            err.classList.add('hidden'); btn.disabled = true; btn.innerText = "Saving...";
+            try {
+                const res = await fetch('/api/auth/profile/update/', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+                    body: JSON.stringify({
+                        name: document.getElementById('prof-name').value.trim(),
+                        phone: document.getElementById('prof-phone').value.trim(),
+                        area: document.getElementById('prof-area').value.trim(),
+                        bhk: document.getElementById('prof-bhk').value,
+                        tenant_type: document.getElementById('prof-tenant').value
+                    })
+                });
+                const data = await res.json();
+                if (data.status === 'success') showToast("Profile updated successfully!");
+                else { err.innerText = data.message || "Could not update profile."; err.classList.remove('hidden'); }
+            } catch (error) { err.innerText = "Network error while saving."; err.classList.remove('hidden'); }
+            finally { btn.disabled = false; btn.innerText = "Save Changes"; }
+        }
+    </script>
+</body>
+</html>

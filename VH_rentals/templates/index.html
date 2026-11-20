@@ -1,0 +1,720 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>VH Rentals | Premium Living</title>
+
+    <script>
+        if (localStorage.theme === 'dark') document.documentElement.classList.add('dark');
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/tailwindcss-cdn@3.4.10/tailwindcss.js"></script>
+    <script>
+        function applyTwConfig() {
+            if (window.tailwind) {
+                window.tailwind.config = {
+                    darkMode: 'class',
+                    theme: { extend: { colors: { primary: '#2563eb', secondary: '#64748b', accent: '#f59e0b', whatsapp: '#25D366' } } }
+                };
+            }
+        }
+        if (!window.tailwind) {
+            var fb = document.createElement('script');
+            fb.src = 'https://unpkg.com/tailwindcss-cdn@3.4.10/tailwindcss.js';
+            fb.onload = applyTwConfig;
+            document.head.appendChild(fb);
+        } else {
+            applyTwConfig();
+        }
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .property-card { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        @media (min-width: 768px) {
+            .property-card:hover { transform: translateY(-6px); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); }
+        }
+        .card-image-overlay { background: linear-gradient(180deg, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.65) 100%); }
+        .media-preview { width: 100%; height: 100%; object-fit: cover; }
+        .nav-item-active { color: #2563eb; font-weight: 700; }
+        .dark .nav-item-active { color: #60a5fa; }
+        .filter-pill-active { background-color: #2563eb !important; color: #ffffff !important; border-color: #2563eb !important; }
+    </style>
+    <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+</head>
+<body class="vh-ui vh-explore bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased pb-24 md:pb-10">
+
+    <!-- Auth Modal (Login / Register Popup) -->
+    <div id="auth-modal" class="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4 transition-opacity">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2rem] p-6 md:p-8 shadow-2xl relative border border-slate-100 dark:border-slate-800 max-h-[92vh] overflow-y-auto hide-scrollbar">
+            <button onclick="closeAuthModal()" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-500 transition-colors" title="Close">
+                <i class="fa-solid fa-times"></i>
+            </button>
+
+            <div class="text-center mb-5">
+                <div class="w-12 h-12 mx-auto mb-3 bg-gradient-to-br from-blue-600 to-blue-800 rounded-2xl flex items-center justify-center text-white font-black shadow-lg shadow-blue-500/20 text-lg">VH</div>
+                <h2 id="auth-title" class="text-2xl font-extrabold">Welcome Back</h2>
+                <p id="auth-subtitle" class="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">Sign in with your username or mobile number</p>
+            </div>
+
+            <div id="auth-context-banner" class="hidden mb-4 px-4 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 border border-blue-100 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-bold text-center">
+                <i class="fa-solid fa-lock mr-1.5"></i> Sign in to view full property details
+            </div>
+
+            <form id="auth-form" onsubmit="handleAuth(event)" class="space-y-4">
+                <input type="hidden" id="auth-action" value="login">
+
+                <!-- Login View Fields -->
+                <div id="login-fields" class="space-y-4">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Username or Mobile</label>
+                        <div class="relative mt-1">
+                            <i class="fa-solid fa-user absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input type="text" id="login-identifier" placeholder="Username or 10-digit mobile" class="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 text-sm transition-all">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Password</label>
+                        <div class="relative mt-1">
+                            <i class="fa-solid fa-key absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input type="password" id="login-pass" placeholder="Enter your password" class="w-full pl-10 pr-10 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 text-sm transition-all">
+                            <button type="button" onclick="togglePasswordVisibility('login-pass', this)" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs">
+                                <i class="fa-regular fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Register View Fields -->
+                <div id="register-fields" class="hidden space-y-3.5">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Username <span class="text-rose-500">*</span></label>
+                        <input type="text" id="reg-user" placeholder="Choose a username" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm transition-all">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Mobile Number <span class="text-rose-500">*</span></label>
+                        <input type="tel" id="reg-phone" maxlength="13" placeholder="10-digit mobile number" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm transition-all">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Password <span class="text-rose-500">*</span></label>
+                        <div class="relative mt-1">
+                            <input type="password" id="reg-pass" placeholder="Create password" class="w-full pl-4 pr-10 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm transition-all">
+                            <button type="button" onclick="togglePasswordVisibility('reg-pass', this)" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs">
+                                <i class="fa-regular fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Optional Preferences -->
+                    <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Your Preferences (Optional)</p>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500">BHK</label>
+                                <select id="reg-bhk" class="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-xs font-semibold">
+                                    <option value="">Any BHK</option>
+                                    <option value="1ROOM">1 Room</option>
+                                    <option value="1">1 BHK</option>
+                                    <option value="2">2 BHK</option>
+                                    <option value="3">3 BHK</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-slate-500">Tenant Type</label>
+                                <select id="reg-tenant" class="w-full mt-1 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-xs font-semibold">
+                                    <option value="">Any</option>
+                                    <option value="FAMILY">Family</option>
+                                    <option value="BACHELOR_BOYS">Bachelor Boys</option>
+                                    <option value="BACHELOR_GIRLS">Bachelor Girls</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-bold text-slate-500">Preferred Area</label>
+                            <input type="text" id="reg-area" placeholder="e.g. Satellite, Thaltej" class="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-xs font-semibold">
+                        </div>
+                    </div>
+                </div>
+
+                <p id="auth-error" class="text-xs font-bold text-rose-500 hidden bg-rose-50 dark:bg-rose-900/20 px-3 py-2 rounded-xl"></p>
+
+                <button type="submit" id="auth-submit-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-blue-500/30 transition-transform active:scale-95">
+                    Sign In
+                </button>
+            </form>
+
+            <!-- Bottom Switch Text -->
+            <div class="mt-5 text-center space-y-2">
+                <p id="switch-to-register-text" class="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Not registered yet?
+                    <button type="button" onclick="switchAuthTab('register')" class="text-blue-600 dark:text-blue-400 font-extrabold hover:underline ml-1">Register</button>
+                </p>
+                <p id="switch-to-login-text" class="hidden text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Already have an account?
+                    <button type="button" onclick="switchAuthTab('login')" class="text-blue-600 dark:text-blue-400 font-extrabold hover:underline ml-1">Sign In</button>
+                </p>
+                <button type="button" onclick="closeAuthModal()" class="text-[11px] font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 underline pt-1">
+                    Continue without signing in
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- In-Section Filter Bottom Sheet -->
+    <div id="filter-modal" class="fixed inset-0 z-[200] hidden flex-col justify-end md:justify-center md:items-center transition-opacity">
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="toggleFilterModal(false)"></div>
+        <div id="filter-sheet" class="relative bg-white dark:bg-slate-900 w-full md:w-[460px] rounded-t-[2rem] md:rounded-[2rem] p-6 transition-transform translate-y-full duration-300 flex flex-col max-h-[86vh] overflow-hidden">
+            <div class="flex justify-between items-center mb-5 shrink-0">
+                <h3 class="font-extrabold text-xl">Search Filters</h3>
+                <button onclick="toggleFilterModal(false)" class="w-8 h-8 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800"><i class="fa-solid fa-times"></i></button>
+            </div>
+
+            <div class="space-y-4 overflow-y-auto hide-scrollbar flex-1 pb-4">
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">Sort By</label>
+                    <input type="hidden" id="f-sort" value="newest">
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" onclick="setFilterChip('sort', 'newest', this)" data-group="sort" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active transition-all">Newest</button>
+                        <button type="button" onclick="setFilterChip('sort', 'price_low', this)" data-group="sort" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Low → High</button>
+                        <button type="button" onclick="setFilterChip('sort', 'price_high', this)" data-group="sort" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">High → Low</button>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2 block">Locality / Area</label>
+                    <input type="hidden" id="f-area" value="">
+                    <button type="button" onclick="toggleLocalityDropdown()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
+                        <span id="f-area-label" class="truncate">All Areas</span>
+                        <i id="f-area-chevron" class="fa-solid fa-chevron-down text-[10px] text-slate-400 transition-transform"></i>
+                    </button>
+                    <div id="f-area-panel" class="hidden mt-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                        <div class="p-2 border-b border-slate-100 dark:border-slate-800">
+                            <input type="text" id="f-area-search" oninput="filterLocalityOptions(this.value)" placeholder="Filter locality..." class="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs outline-none">
+                        </div>
+                        <div id="f-area-options" class="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs"></div>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">Property Type</label>
+                    <input type="hidden" id="f-building" value="">
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="setFilterChip('building', '', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active transition-all">Any</button>
+                        <button type="button" onclick="setFilterChip('building', 'FLAT', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Flat</button>
+                        <button type="button" onclick="setFilterChip('building', 'HOUSE', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">House</button>
+                        <button type="button" onclick="setFilterChip('building', 'BUNGLOW', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Bungalow</button>
+                        <button type="button" onclick="setFilterChip('building', 'TENNAMENT', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Tenement</button>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">BHK</label>
+                    <input type="hidden" id="f-bhk" value="">
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="setFilterChip('bhk', '', this)" data-group="bhk" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active transition-all">Any</button>
+                        <button type="button" onclick="setFilterChip('bhk', '1', this)" data-group="bhk" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">1 BHK</button>
+                        <button type="button" onclick="setFilterChip('bhk', '2', this)" data-group="bhk" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">2 BHK</button>
+                        <button type="button" onclick="setFilterChip('bhk', '3', this)" data-group="bhk" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">3 BHK</button>
+                        <button type="button" onclick="setFilterChip('bhk', '4', this)" data-group="bhk" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">4+ BHK</button>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">Furnishing</label>
+                    <input type="hidden" id="f-furnish" value="">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button type="button" onclick="setFilterChip('furnish', '', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active transition-all">Any</button>
+                        <button type="button" onclick="setFilterChip('furnish', 'FULL', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Full</button>
+                        <button type="button" onclick="setFilterChip('furnish', 'SEMI', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Semi</button>
+                        <button type="button" onclick="setFilterChip('furnish', 'UNFURNISHED', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Unfurnished</button>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">Tenant Preference</label>
+                    <input type="hidden" id="f-tenant" value="">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="setFilterChip('tenant', '', this)" data-group="tenant" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active transition-all">Any Tenant</button>
+                        <button type="button" onclick="setFilterChip('tenant', 'family', this)" data-group="tenant" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Family</button>
+                        <button type="button" onclick="setFilterChip('tenant', 'bachelor_boy', this)" data-group="tenant" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Bachelor Boys</button>
+                        <button type="button" onclick="setFilterChip('tenant', 'bachelor_girl', this)" data-group="tenant" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Bachelor Girls</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex gap-3 shrink-0">
+                <button onclick="resetFilters(); toggleFilterModal(false)" class="flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-slate-600 dark:text-slate-300">Clear</button>
+                <button onclick="applyFiltersAndCloseModal()" class="flex-[2] py-3.5 rounded-xl bg-blue-600 text-white font-bold shadow-lg shadow-blue-500/30">Show Results</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation -->
+    <header class="relative z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200/50 dark:border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 h-16 flex justify-between items-center">
+            <div class="flex items-center gap-2.5 cursor-pointer" onclick="window.location.href='/'">
+                <div class="w-9 h-9 bg-gradient-to-br from-blue-600 to-blue-800 rounded-xl flex items-center justify-center text-white font-black shadow-lg shadow-blue-500/20 text-lg tracking-tighter">VH</div>
+                <span class="font-extrabold text-xl tracking-tight text-slate-800 dark:text-white">Rentals</span>
+            </div>
+
+            <div class="hidden md:flex items-center gap-5">
+                <button onclick="resetFilters()" class="text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-blue-600 transition-colors">Explore</button>
+                <button onclick="showFavoritesOnly()" class="text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-500 transition-colors">Saved</button>
+                <div class="h-5 w-[1px] bg-slate-200 dark:bg-slate-700 mx-1"></div>
+                <button onclick="toggleTheme()" class="text-slate-400 hover:text-blue-600 transition-colors"><i class="fa-solid fa-moon text-lg"></i></button>
+
+                {% if request.user.is_authenticated %}
+                    <a href="{% url 'profile' %}" class="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white px-5 py-2 rounded-full text-sm font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-2">
+                        <i class="fa-solid fa-user-circle"></i> Profile
+                    </a>
+                {% else %}
+                    <button onclick="openAuthModal(false)" class="bg-blue-600 text-white px-6 py-2 rounded-full text-sm font-bold hover:bg-blue-700 shadow-md transition-transform active:scale-95">Sign In</button>
+                {% endif %}
+            </div>
+
+            <div class="flex md:hidden items-center gap-3">
+                <button onclick="toggleTheme()" class="w-9 h-9 flex items-center justify-center bg-slate-100 dark:bg-slate-800 rounded-full text-slate-600 dark:text-slate-300">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-white/90 dark:bg-slate-900/90 border-t border-slate-200/50 dark:border-slate-800 px-4 py-3 shadow-sm relative z-40">
+            <div class="max-w-3xl mx-auto flex gap-2">
+                <div class="relative flex-1">
+                    <i class="fa-solid fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input type="text" id="main-search" oninput="applyFilters()" placeholder="Search location or title..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-medium outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                </div>
+                <button onclick="toggleFilterModal(true)" class="w-11 h-11 shrink-0 flex items-center justify-center bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-xl transition-transform active:scale-95">
+                    <i class="fa-solid fa-sliders"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="pt-6 px-4 max-w-7xl mx-auto">
+        <div class="vh-intro">
+            <div>
+                <div class="vh-eyebrow">Discover • Compare • Connect</div>
+                <h1>Find your next place.</h1>
+                <p>Explore rental homes with clear prices and useful details.</p>
+            </div>
+            <button type="button" onclick="resetFilters()" class="hidden sm:inline-flex rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold text-slate-500 hover:text-blue-600">Clear filters</button>
+        </div>
+        <div class="vh-agent-strip"><a href="{% url 'vh_agent' %}"><i class="fa-solid fa-wand-magic-sparkles"></i> VH Agent <span>Coming soon</span><i class="fa-solid fa-arrow-right"></i></a></div>
+        <div class="vh-listing-toolbar flex items-center justify-between mb-4 mt-3">
+            <h2 id="listing-count" class="text-base sm:text-lg font-extrabold text-slate-800 dark:text-white">Available properties</h2>
+
+        </div>
+        <div class="vh-compact-tip hidden md:flex items-center justify-between gap-3 mb-5">
+            <div class="flex items-center gap-3"><div class="vh-tip-icon"><i class="fa-solid fa-house-circle-check"></i></div><div><p class="text-sm font-extrabold">Have a rental property?</p><p class="text-xs text-slate-500">List it once and manage enquiries from your dashboard.</p></div></div>
+            <a href="{% url 'owner_index' %}" class="vh-primary-action text-xs px-4 py-3 rounded-xl shrink-0"><i class="fa-solid fa-plus mr-1"></i> List property</a>
+        </div>
+        <div id="grid" class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6 transition-all duration-300"></div>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <div class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 z-50 px-6 py-2 shadow-[0_-10px_40px_rgba(0,0,0,0.05)]">
+        <div class="flex justify-around items-center text-[10px] font-bold text-slate-400">
+            <button onclick="resetFilters()" id="nav-home" class="flex flex-col items-center gap-1 p-2 nav-item-active transition-colors">
+                <i class="fa-solid fa-house text-lg mb-0.5"></i><span>Explore</span>
+            </button>
+            <a href="{% url 'vh_agent' %}" class="flex flex-col items-center gap-1 p-2"><i class="fa-solid fa-wand-magic-sparkles text-lg mb-0.5"></i><span>VH Agent</span></a>
+            <button onclick="showFavoritesOnly()" id="nav-fav" class="flex flex-col items-center gap-1 p-2 hover:text-rose-500 transition-colors">
+                <i class="fa-solid fa-heart text-lg mb-0.5"></i><span>Saved</span>
+            </button>
+
+            {% if request.user.is_authenticated %}
+                <a href="{% url 'profile' %}" class="flex flex-col items-center gap-1 p-2 hover:text-blue-600 transition-colors">
+                    <div class="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 mb-0.5">
+                        <i class="fa-solid fa-user text-xs"></i>
+                    </div>
+                    <span>Profile</span>
+                </a>
+            {% else %}
+                <a href="tel:{{ vh_contact_phone }}" class="flex flex-col items-center gap-1 p-2 hover:text-emerald-500 transition-colors">
+                    <i class="fa-solid fa-phone text-lg mb-0.5"></i><span>Contact</span>
+                </a>
+                <button onclick="openAuthModal(false)" class="flex flex-col items-center gap-1 p-2 hover:text-blue-600 transition-colors">
+                    <i class="fa-regular fa-circle-user text-lg mb-0.5"></i><span>Login</span>
+                </button>
+            {% endif %}
+        </div>
+    </div>
+
+    <script>
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        let userFavorites = {{ user_favorites|safe|default:"[]" }};
+        const isAuthenticated = {{ request.user.is_authenticated|yesno:"true,false" }};
+        let showingFavoritesOnly = false;
+        let pendingRedirectUrl = null;
+        let uniqueAreas = [];
+
+        const allProperties = [
+            {% for property in properties %}
+            {
+                id: {{ property.id }},
+                title: "{{ property.property_name|escapejs }}",
+                location: "{{ property.location|escapejs }}",
+                area: "{{ property.area|escapejs }}",
+                price: {{ property.price|floatformat:0 }},
+                deposit: {{ property.deposit|floatformat:0 }},
+                bhk: (function(name) { const m = name.match(/\b(\d+)\s*BHK\b/i); return m ? Number(m[1]) : 0; })("{{ property.property_name|escapejs }}"),
+                furnishing: "{{ property.type|escapejs }}",
+                buildingType: "{{ property.building_type|escapejs }}",
+                buildingTypeLabel: "{{ property.get_building_type_display|escapejs }}",
+                dateAdded: "{{ property.created_at|date:'M d'|escapejs }}",
+                timestamp: new Date("{{ property.created_at|date:'c'|escapejs }}").getTime(),
+                tenantInfo: {
+                    isFamily: {{ property.suitable_for_family|yesno:"true,false" }},
+                    isBoy: {{ property.suitable_for_bachelors_boys|yesno:"true,false" }},
+                    isGirl: {{ property.suitable_for_bachelors_girls|yesno:"true,false" }}
+                },
+                media: [ {% for m in property.media.all %} { url: "{{ m.file.url|escapejs }}", type: "{{ m.media_type|escapejs }}" }, {% endfor %} ]
+            },
+            {% endfor %}
+        ];
+
+        function openAuthModal(requireNotice, redirectUrl = null) {
+            if (redirectUrl) pendingRedirectUrl = redirectUrl;
+            const modal = document.getElementById('auth-modal');
+            const banner = document.getElementById('auth-context-banner');
+            banner.classList.toggle('hidden', !requireNotice);
+            document.getElementById('auth-error').classList.add('hidden');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeAuthModal() {
+            pendingRedirectUrl = null;
+            const modal = document.getElementById('auth-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function togglePasswordVisibility(inputId, btn) {
+            const inp = document.getElementById(inputId);
+            const icon = btn.querySelector('i');
+            if (inp.type === 'password') { inp.type = 'text'; icon.className = 'fa-regular fa-eye-slash'; }
+            else { inp.type = 'password'; icon.className = 'fa-regular fa-eye'; }
+        }
+
+        function switchAuthTab(type) {
+            document.getElementById('auth-action').value = type;
+            document.getElementById('auth-error').classList.add('hidden');
+            const isLogin = type === 'login';
+            document.getElementById('auth-title').innerText = isLogin ? "Welcome Back" : "Create Account";
+            document.getElementById('auth-subtitle').innerText = isLogin
+                ? "Sign in with your username or mobile number"
+                : "Register to explore properties & save favorites";
+            document.getElementById('login-fields').classList.toggle('hidden', !isLogin);
+            document.getElementById('register-fields').classList.toggle('hidden', isLogin);
+            document.getElementById('switch-to-register-text').classList.toggle('hidden', !isLogin);
+            document.getElementById('switch-to-login-text').classList.toggle('hidden', isLogin);
+            document.getElementById('auth-submit-btn').innerText = isLogin ? "Sign In" : "Create Account";
+        }
+
+        async function handleAuth(e) {
+            e.preventDefault();
+            const action = document.getElementById('auth-action').value;
+            const errEl = document.getElementById('auth-error');
+            const submitBtn = document.getElementById('auth-submit-btn');
+            errEl.classList.add('hidden');
+
+            let payload = {};
+            if (action === 'login') {
+                const identifier = document.getElementById('login-identifier').value.trim();
+                const password = document.getElementById('login-pass').value;
+                if (!identifier || !password) {
+                    errEl.innerText = "Please enter your username/mobile and password.";
+                    errEl.classList.remove('hidden'); return;
+                }
+                payload = { username: identifier, password: password };
+            } else {
+                const username = document.getElementById('reg-user').value.trim();
+                const phone = document.getElementById('reg-phone').value.trim();
+                const password = document.getElementById('reg-pass').value;
+                if (!username || !phone || !password) {
+                    errEl.innerText = "Username, mobile number, and password are required.";
+                    errEl.classList.remove('hidden'); return;
+                }
+                payload = {
+                    username, phone, password,
+                    bhk: document.getElementById('reg-bhk').value,
+                    area: document.getElementById('reg-area').value.trim(),
+                    tenant_type: document.getElementById('reg-tenant').value
+                };
+            }
+
+            const url = action === 'login' ? '/api/auth/login/' : '/api/auth/register/';
+            submitBtn.disabled = true; submitBtn.innerText = "Please wait...";
+
+            try {
+                const res = await fetch(url, {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    window.location.href = pendingRedirectUrl || window.location.pathname;
+                } else {
+                    errEl.innerText = data.message || "Authentication failed.";
+                    errEl.classList.remove('hidden');
+                    submitBtn.disabled = false; submitBtn.innerText = action === 'login' ? "Sign In" : "Create Account";
+                }
+            } catch (err) {
+                errEl.innerText = "Connection error. Please try again.";
+                errEl.classList.remove('hidden');
+                submitBtn.disabled = false; submitBtn.innerText = action === 'login' ? "Sign In" : "Create Account";
+            }
+        }
+
+        function openPropertyDetail(propId) {
+            window.location.href = `/property/${propId}/`;
+        }
+
+        function setFilterChip(group, val, btn) {
+            document.getElementById(`f-${group}`).value = val;
+            document.querySelectorAll(`.filter-chip[data-group="${group}"]`).forEach(el => {
+                el.classList.remove('filter-pill-active');
+                el.classList.add('bg-white', 'dark:bg-slate-900', 'text-slate-600', 'dark:text-slate-300');
+            });
+            btn.classList.add('filter-pill-active');
+            if (group === 'building') {
+                document.querySelectorAll('.vh-category').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.vhCategory === val)));
+            }
+            btn.classList.remove('bg-white', 'dark:bg-slate-900', 'text-slate-600', 'dark:text-slate-300');
+        }
+
+        function toggleLocalityDropdown() {
+            document.getElementById('f-area-panel').classList.toggle('hidden');
+            document.getElementById('f-area-chevron').classList.toggle('rotate-180');
+        }
+
+        function renderLocalityOptions(filterText = '') {
+            const container = document.getElementById('f-area-options');
+            const currentVal = document.getElementById('f-area').value;
+            const query = filterText.toLowerCase().trim();
+            let items = [`<button type="button" onclick="selectLocality('')" class="w-full text-left px-3.5 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-800 font-semibold ${currentVal === '' ? 'text-blue-600 bg-blue-50/50 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-200'}">All Areas</button>`];
+            uniqueAreas.filter(a => a.toLowerCase().includes(query)).forEach(area => {
+                const active = currentVal === area;
+                items.push(`<button type="button" data-area="${escapeCardText(area)}" onclick="selectLocality(this.dataset.area)" class="w-full text-left px-3.5 py-2.5 hover:bg-blue-50 dark:hover:bg-slate-800 font-semibold ${active ? 'text-blue-600 bg-blue-50/50 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-200'}">${escapeCardText(area)}</button>`);
+            });
+            container.innerHTML = items.join('');
+        }
+
+        function filterLocalityOptions(text) { renderLocalityOptions(text); }
+
+        function selectLocality(val) {
+            document.getElementById('f-area').value = val;
+            document.getElementById('f-area-label').innerText = val || 'All Areas';
+            document.getElementById('f-area-panel').classList.add('hidden');
+            document.getElementById('f-area-chevron').classList.remove('rotate-180');
+            renderLocalityOptions(document.getElementById('f-area-search').value);
+        }
+
+        function toggleFilterModal(show) {
+            const modal = document.getElementById('filter-modal'), sheet = document.getElementById('filter-sheet');
+            if (show) { modal.classList.remove('hidden'); modal.classList.add('flex'); setTimeout(() => sheet.classList.remove('translate-y-full'), 10); }
+            else { sheet.classList.add('translate-y-full'); setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300); }
+        }
+
+        function applyFiltersAndCloseModal() { applyFilters(); toggleFilterModal(false); }
+
+        async function toggleFavorite(e, propId) {
+            e.stopPropagation();
+            if (!isAuthenticated) { openAuthModal(true); return; }
+            const button = e.currentTarget;
+            button.disabled = true;
+            try {
+                const res = await fetch('/api/favorite/toggle/', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+                    body: JSON.stringify({property_id: propId})
+                });
+                if (!res.ok) throw new Error('Could not save property');
+                const data = await res.json();
+                if (data.status === 'added' && !userFavorites.includes(propId)) userFavorites.push(propId);
+                else if (data.status === 'removed') userFavorites = userFavorites.filter(id => id !== propId);
+                if (showingFavoritesOnly) applyFilters();
+                else {
+                    const icon = button.querySelector('i');
+                    if (icon) icon.className = userFavorites.includes(propId) ? 'fa-solid fa-heart text-rose-500' : 'fa-regular fa-heart text-white';
+                }
+            } catch (err) {
+                alert('Could not update favorites. Please try again.');
+            } finally { button.disabled = false; }
+        }
+
+        function showFavoritesOnly() {
+            if (!isAuthenticated) { openAuthModal(true); return; }
+            showingFavoritesOnly = true;
+            document.getElementById('listing-count').innerText = "My Saved Properties";
+            document.getElementById('nav-home')?.classList.remove('nav-item-active');
+            document.getElementById('nav-fav')?.classList.add('nav-item-active');
+            applyFilters();
+        }
+
+        function toggleTheme() {
+            document.documentElement.classList.toggle('dark');
+            localStorage.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+        }
+
+        function resetFilters() {
+            showingFavoritesOnly = false;
+            document.getElementById('listing-count').innerText = "Discover Properties";
+            document.getElementById('main-search').value = "";
+            document.getElementById('f-area').value = "";
+            document.getElementById('f-area-label').innerText = "All Areas";
+            document.getElementById('f-area-search').value = "";
+            renderLocalityOptions();
+            ['bhk', 'furnish', 'tenant', 'building'].forEach(group => {
+                const defaultBtn = document.querySelector(`.filter-chip[data-group="${group}"]`);
+                if (defaultBtn) setFilterChip(group, '', defaultBtn);
+            });
+            const sortDefault = document.querySelector('.filter-chip[data-group="sort"]');
+            if (sortDefault) setFilterChip('sort', 'newest', sortDefault);
+            document.getElementById('nav-home')?.classList.add('nav-item-active');
+            document.getElementById('nav-fav')?.classList.remove('nav-item-active');
+            applyFilters();
+        }
+
+        function escapeCardText(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
+        }
+        function filterCategory(value, btn) {
+            document.querySelectorAll('.vh-category').forEach(el => el.setAttribute('aria-pressed', String(el === btn)));
+            const corresponding = Array.from(document.querySelectorAll('.filter-chip[data-group="building"]')).find(el => el.getAttribute('onclick')?.includes(`'${value}'`));
+            const hidden = document.getElementById('f-building');
+            if (hidden) hidden.value = value;
+            document.querySelectorAll('.filter-chip[data-group="building"]').forEach(el => el.classList.remove('filter-pill-active'));
+            if (corresponding) corresponding.classList.add('filter-pill-active');
+            applyFilters();
+        }
+        function updateCategoryCounts() {
+            document.querySelectorAll('[data-vh-count]').forEach(el => {
+                const category = el.dataset.vhCount;
+                el.textContent = allProperties.filter(p => category === 'ALL' || p.buildingType === category).length;
+            });
+        }
+        function applyFilters() {
+            const area = document.getElementById('f-area').value, bhk = document.getElementById('f-bhk').value;
+            const tenant = document.getElementById('f-tenant').value, furnish = document.getElementById('f-furnish').value;
+            const building = document.getElementById('f-building').value, sort = document.getElementById('f-sort').value;
+            const search = document.getElementById('main-search').value.toLowerCase().trim();
+
+            let filtered = allProperties.filter(p => {
+                if (showingFavoritesOnly && !userFavorites.includes(p.id)) return false;
+                if (area && p.area !== area) return false;
+                if (building && p.buildingType !== building) return false;
+                if (bhk) {
+                    if (bhk === '4') { if (p.bhk < 4) return false; }
+                    else if (p.bhk.toString() !== bhk) return false;
+                }
+                if (furnish && p.furnishing !== furnish) return false;
+                if (tenant === 'family' && !p.tenantInfo.isFamily) return false;
+                if (tenant === 'bachelor_boy' && !p.tenantInfo.isBoy) return false;
+                if (tenant === 'bachelor_girl' && !p.tenantInfo.isGirl) return false;
+                if (search) {
+                    if (!p.title.toLowerCase().includes(search) && !p.location.toLowerCase().includes(search) &&
+                        !p.area.toLowerCase().includes(search) && !p.buildingTypeLabel.toLowerCase().includes(search)) return false;
+                }
+                return true;
+            });
+
+            if (sort === 'price_low') filtered.sort((a, b) => a.price - b.price);
+            else if (sort === 'price_high') filtered.sort((a, b) => b.price - a.price);
+            else filtered.sort((a, b) => b.timestamp - a.timestamp);
+            renderGrid(filtered);
+        }
+
+        function renderGrid(props) {
+            const grid = document.getElementById('grid');
+            if (!showingFavoritesOnly) document.getElementById('listing-count').innerText = `${props.length} Properties`;
+            if (props.length === 0) {
+                grid.innerHTML = `<div class="col-span-full py-20 flex flex-col items-center justify-center text-center opacity-60"><i class="fa-solid fa-house-circle-xmark text-5xl mb-4 text-slate-300 dark:text-slate-700"></i><p class="text-sm font-bold text-slate-500 uppercase tracking-widest">No properties match your criteria</p></div>`;
+                return;
+            }
+            grid.innerHTML = props.map(p => {
+                const firstMedia = p.media && p.media.length > 0 ? p.media[0] : { url: 'https://placehold.co/400x300/e2e8f0/475569?text=No+Image', type: 'IMAGE' };
+                const isFav = userFavorites.includes(p.id);
+                const safeTitle = escapeCardText(p.title);
+                const safeLocation = escapeCardText(p.location);
+                const safeArea = escapeCardText(p.area);
+                const safeMediaUrl = escapeCardText(firstMedia.url);
+                const safeType = escapeCardText(p.buildingTypeLabel);
+                const safeFurnishing = escapeCardText(p.furnishing === 'FULL' ? 'FULL' : p.furnishing === 'SEMI' ? 'SEMI' : 'UNFURNISHED');
+                const mediaHtml = firstMedia.type === 'VIDEO'
+                    ? `<video src="${safeMediaUrl}" muted autoplay loop playsinline class="media-preview"></video>`
+                    : `<img src="${safeMediaUrl}" class="media-preview" alt="${safeTitle}" loading="lazy">`;
+                const heartClass = isFav ? "fa-solid fa-heart text-rose-500" : "fa-regular fa-heart text-white";
+                return `
+                    <div class="property-card bg-white dark:bg-slate-900 rounded-[1.5rem] overflow-hidden border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col relative cursor-pointer" onclick="openPropertyDetail(${p.id})">
+                        <div class="aspect-[4/3] w-full overflow-hidden relative bg-slate-100 dark:bg-slate-800 group">
+                            ${mediaHtml}
+                            <div class="absolute inset-0 card-image-overlay opacity-80 group-hover:opacity-100 transition-opacity"></div>
+                            <div class="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10 pr-10">
+                                <span class="bg-blue-600/90 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm">${p.bhk ? p.bhk + ' BHK' : 'RENTAL'}</span>
+                                <span class="bg-indigo-600/90 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm uppercase">${safeType}</span>
+                                <span class="vh-furnishing-badge bg-black/40 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm border border-white/10 uppercase">${safeFurnishing}</span>
+                            </div>
+                            <button class="absolute top-3 right-3 z-20 w-8 h-8 flex items-center justify-center bg-black/25 backdrop-blur-md rounded-full hover:bg-black/45 transition-colors" onclick="toggleFavorite(event, ${p.id})">
+                                <i class="${heartClass} text-sm"></i>
+                            </button>
+                            <div class="absolute bottom-3 left-3 right-3 z-10 flex justify-between items-end">
+                                <div>
+                                    <p class="text-white/80 text-[10px] font-bold uppercase tracking-wider mb-0.5">Monthly Rent</p>
+                                    <p class="text-white font-black text-xl leading-none">₹${p.price.toLocaleString('en-IN')}</p>
+                                </div>
+                                <span class="text-white/60 text-[10px] font-semibold">${p.dateAdded}</span>
+                            </div>
+                        </div>
+                        <div class="p-4 flex flex-col flex-1 bg-white dark:bg-slate-900">
+                            <h3 class="text-sm font-extrabold text-slate-900 dark:text-white line-clamp-1 mb-1">${safeTitle}</h3>
+                            <div class="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                                <i class="fas fa-location-dot text-blue-500 text-[10px]"></i>
+                                <span class="text-xs font-semibold truncate">${safeArea}<span class="hidden sm:inline"> · ${safeLocation}</span></span>
+                            </div>
+                            <div class="vh-inline-metadata"><span><i class="fa-solid fa-wallet"></i> Deposit ₹${p.deposit.toLocaleString('en-IN')}</span><span><i class="fa-regular fa-building"></i> ${safeType}</span></div>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            uniqueAreas = [...new Set(allProperties.map(p => p.area).filter(Boolean))].sort();
+            renderLocalityOptions();
+            // Category shortcuts are intentionally hidden in the streamlined design.
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('favorites') === '1' && isAuthenticated) showFavoritesOnly();
+            else applyFilters();
+
+            if (!isAuthenticated) {
+                const loginRequired = params.get('login_required') === '1';
+                const nextUrl = params.get('next');
+                if (loginRequired) openAuthModal(true, nextUrl);
+                // No unsolicited login popup: browsing remains open and uninterrupted.
+            }
+        });
+    </script>
+
+<div id="vh-chat" class="vh-chat" aria-label="VH Rentals assistant" hidden>
+  <div class="vh-chat-head"><span><i class="fa-solid fa-comments"></i> VH Assistant</span><button type="button" onclick="toggleVHChat()" aria-label="Close assistant">✕</button></div>
+  <div id="vh-chat-messages" class="vh-chat-messages" aria-live="polite"><div class="vh-bubble">Hi! How can I help you find a rental property?</div></div>
+  <form id="vh-chat-form" class="vh-chat-form"><input id="vh-chat-input" maxlength="150" placeholder="e.g. 2BHK in Thaltej" aria-label="Your property search" required><button aria-label="Send message"><i class="fa-solid fa-paper-plane"></i></button></form>
+</div>
+<button type="button" class="vh-chat-fab" onclick="toggleVHChat()" aria-label="Chat with VH Rentals"><i class="fa-solid fa-comment-dots"></i></button>
+<script>
+function toggleVHChat(){const el=document.getElementById('vh-chat');el.hidden=!el.hidden;if(!el.hidden)document.getElementById('vh-chat-input').focus()}
+function vhMessage(text,kind,link){const box=document.getElementById('vh-chat-messages');const div=document.createElement('div');div.className='vh-bubble '+(kind==='user'?'vh-bubble-user':'');div.textContent=text;if(link){const a=document.createElement('a');a.href=link;a.textContent=' View property →';a.className='vh-chat-link';div.appendChild(a)}box.appendChild(div);box.scrollTop=box.scrollHeight}
+document.getElementById('vh-chat-form').addEventListener('submit',function(e){e.preventDefault();const input=document.getElementById('vh-chat-input');const query=input.value.trim();if(!query)return;vhMessage(query,'user');input.value='';const words=query.toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!['the','for','rent','want','need','show','property','properties','please','find','with','near'].includes(w));const matches=allProperties.filter(p=>{const hay=[p.title,p.area,p.location,p.buildingTypeLabel,p.furnishing].join(' ').toLowerCase();return words.length&&words.some(w=>hay.includes(w))}).slice(0,4);if(matches.length){vhMessage('I found '+matches.length+' matching listing(s):');matches.forEach(p=>vhMessage(p.title+' · ₹'+Number(p.price).toLocaleString('en-IN')+' / month','bot','/property/'+p.id+'/'))}else{vhMessage('Thank you for contacting us! I could not find a matching property. Please contact our team at 9978012864.');const box=document.getElementById('vh-chat-messages');const d=document.createElement('div');d.className='vh-chat-actions';const a=document.createElement('a');a.href='tel:9978012864';a.textContent='Call team';const b=document.createElement('a');b.href='https://wa.me/919978012864?text='+encodeURIComponent('Hello VH Rentals, I need help finding a rental property.');b.target='_blank';b.rel='noopener noreferrer';b.textContent='WhatsApp';d.append(a,b);box.appendChild(d)}});
+</script>
+</body>
+</html>

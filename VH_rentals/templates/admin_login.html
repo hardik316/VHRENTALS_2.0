@@ -1,0 +1,59 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Portal | Superuser Login</title>
+    <script src="https://cdn.jsdelivr.net/npm/tailwindcss-cdn@3.4.10/tailwindcss.js"></script>
+    <script>
+        if (!window.tailwind) {
+            var s = document.createElement('script');
+            s.src = 'https://unpkg.com/tailwindcss-cdn@3.4.10/tailwindcss.js';
+            document.head.appendChild(s);
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+</head>
+<body class="vh-ui bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-3xl p-8 shadow-2xl">
+        <div class="text-center mb-6">
+            <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-indigo-600 flex items-center justify-center text-white text-xl shadow-lg shadow-indigo-500/30">
+                <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            <h1 class="text-2xl font-extrabold">Admin Portal</h1>
+            <p class="text-xs text-slate-400 mt-1">Superuser credentials required to continue</p>
+        </div>
+
+        {% if error %}
+        <div class="mb-4 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-bold flex items-center gap-2">
+            <i class="fa-solid fa-circle-exclamation"></i>
+            <span>{{ error }}</span>
+        </div>
+        {% endif %}
+
+        <form method="POST" class="space-y-4">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            <div>
+                <label class="text-xs font-bold text-slate-400 uppercase tracking-wider">Superuser Username</label>
+                <input type="text" name="username" required autofocus placeholder="Enter superuser ID" class="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500">
+            </div>
+            <div>
+                <label class="text-xs font-bold text-slate-400 uppercase tracking-wider">Password</label>
+                <input type="password" name="password" required placeholder="Enter password" class="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500">
+            </div>
+            <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-indigo-500/25 transition-all">
+                Sign In to Admin
+            </button>
+        </form>
+
+        <div class="mt-6 text-center">
+            <a href="/" class="text-xs font-semibold text-slate-400 hover:text-white transition-colors">
+                <i class="fa-solid fa-arrow-left mr-1"></i> Back to VH Rentals
+            </a>
+        </div>
+    </div>
+</body>
+</html>

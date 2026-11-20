@@ -1,0 +1,331 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>VH Rentals | My Properties (Owner & Agent)</title>
+
+    <script>
+        if (localStorage.theme === 'dark') document.documentElement.classList.add('dark');
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/tailwindcss-cdn@3.4.10/tailwindcss.js"></script>
+    <script>
+        function applyTwConfig() {
+            if (window.tailwind) {
+                window.tailwind.config = {
+                    darkMode: 'class',
+                    theme: { extend: { colors: { primary: '#2563eb', secondary: '#64748b', accent: '#f59e0b', whatsapp: '#25D366' } } }
+                };
+            }
+        }
+        if (!window.tailwind) {
+            var fb = document.createElement('script');
+            fb.src = 'https://unpkg.com/tailwindcss-cdn@3.4.10/tailwindcss.js';
+            fb.onload = applyTwConfig;
+            document.head.appendChild(fb);
+        } else {
+            applyTwConfig();
+        }
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .property-card { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        @media (min-width: 768px) {
+            .property-card:hover { transform: translateY(-6px); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); }
+        }
+        .card-image-overlay { background: linear-gradient(180deg, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.65) 100%); }
+        .media-preview { width: 100%; height: 100%; object-fit: cover; }
+        .nav-item-active { color: #2563eb; font-weight: 700; }
+        .dark .nav-item-active { color: #60a5fa; }
+        .filter-pill-active { background-color: #2563eb !important; color: #ffffff !important; border-color: #2563eb !important; }
+    </style>
+    <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+</head>
+<body class="vh-ui vh-owner-list bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased pb-24 md:pb-10">
+
+    <!-- Delete Confirmation Modal -->
+    <div id="delete-modal" class="fixed inset-0 z-[210] bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 max-w-sm w-full border border-slate-100 dark:border-slate-800 shadow-2xl text-center">
+            <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-900/20 text-rose-500 flex items-center justify-center text-xl mb-3">
+                <i class="fa-solid fa-trash-can"></i>
+            </div>
+            <h3 class="font-extrabold text-lg">Delete Property?</h3>
+            <p id="delete-prop-name" class="text-xs text-slate-500 dark:text-slate-400 mt-1">This will permanently remove your listing.</p>
+            <div class="flex gap-3 mt-6">
+                <button onclick="closeDeleteModal()" class="flex-1 py-3 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-sm text-slate-600 dark:text-slate-300">Cancel</button>
+                <button onclick="confirmDeleteProperty()" id="confirm-del-btn" class="flex-1 py-3 rounded-xl bg-rose-600 text-white font-bold text-sm shadow-lg shadow-rose-500/30">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- In-Section Filter Bottom Sheet -->
+    <div id="filter-modal" class="fixed inset-0 z-[200] hidden flex-col justify-end md:justify-center md:items-center transition-opacity">
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="toggleFilterModal(false)"></div>
+        <div id="filter-sheet" class="relative bg-white dark:bg-slate-900 w-full md:w-[460px] rounded-t-[2rem] md:rounded-[2rem] p-6 transition-transform translate-y-full duration-300 flex flex-col max-h-[86vh] overflow-hidden">
+            <div class="flex justify-between items-center mb-5 shrink-0">
+                <h3 class="font-extrabold text-xl">Filter My Properties</h3>
+                <button onclick="toggleFilterModal(false)" class="w-8 h-8 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-500"><i class="fa-solid fa-times"></i></button>
+            </div>
+
+            <div class="space-y-4 overflow-y-auto hide-scrollbar flex-1 pb-4">
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">Sort By</label>
+                    <input type="hidden" id="f-sort" value="newest">
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" onclick="setFilterChip('sort', 'newest', this)" data-group="sort" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active">Newest</button>
+                        <button type="button" onclick="setFilterChip('sort', 'price_low', this)" data-group="sort" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">Low → High</button>
+                        <button type="button" onclick="setFilterChip('sort', 'price_high', this)" data-group="sort" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">High → Low</button>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">Property Type</label>
+                    <input type="hidden" id="f-building" value="">
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="setFilterChip('building', '', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active">Any</button>
+                        <button type="button" onclick="setFilterChip('building', 'FLAT', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">Flat</button>
+                        <button type="button" onclick="setFilterChip('building', 'HOUSE', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">House</button>
+                        <button type="button" onclick="setFilterChip('building', 'BUNGLOW', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">Bungalow</button>
+                        <button type="button" onclick="setFilterChip('building', 'TENNAMENT', this)" data-group="building" class="filter-chip py-1.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">Tenement</button>
+                    </div>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <label class="text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-2.5 block">Furnishing</label>
+                    <input type="hidden" id="f-furnish" value="">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button type="button" onclick="setFilterChip('furnish', '', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active">Any</button>
+                        <button type="button" onclick="setFilterChip('furnish', 'FULL', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">Full</button>
+                        <button type="button" onclick="setFilterChip('furnish', 'SEMI', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">Semi</button>
+                        <button type="button" onclick="setFilterChip('furnish', 'UNFURNISHED', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">Unfurnished</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex gap-3 shrink-0">
+                <button onclick="resetFilters(); toggleFilterModal(false)" class="flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-slate-600 dark:text-slate-300">Clear</button>
+                <button onclick="applyFilters(); toggleFilterModal(false)" class="flex-[2] py-3.5 rounded-xl bg-blue-600 text-white font-bold shadow-lg shadow-blue-500/30">Show Results</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation -->
+    <header class="sticky top-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200/50 dark:border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 h-16 flex justify-between items-center">
+            <div class="flex items-center gap-2.5 cursor-pointer" onclick="window.location.href='{% url 'owner_index' %}'">
+                <div class="w-9 h-9 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-xl flex items-center justify-center text-white font-black shadow-lg shadow-blue-500/20 text-lg tracking-tighter">VH</div>
+                <div>
+                    <span class="font-extrabold text-lg tracking-tight text-slate-800 dark:text-white leading-none block">Partner</span>
+                    <span class="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-widest">Owner / Agent</span>
+                </div>
+            </div>
+
+            <div class="hidden md:flex items-center gap-5">
+                <a href="{% url 'owner_index' %}" class="text-sm font-extrabold text-blue-600 dark:text-blue-400">My Properties</a>
+                <a href="{% url 'home' %}" class="text-sm font-semibold text-slate-500 dark:text-slate-300 hover:text-blue-600 transition-colors">Tenant Explore</a>
+                <div class="h-5 w-[1px] bg-slate-200 dark:bg-slate-700 mx-1"></div>
+                <button onclick="toggleTheme()" class="text-slate-400 hover:text-blue-600 transition-colors"><i class="fa-solid fa-moon text-lg"></i></button>
+                <a href="{% url 'owner_add_property' %}" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-full text-sm font-bold shadow-md shadow-blue-500/20 transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Add Property
+                </a>
+                <!-- <a href="{% url 'profile' %}" class="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white px-5 py-2 rounded-full text-sm font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-2">
+                    <i class="fa-solid fa-user-circle"></i> Profile
+                </a> -->
+            </div>
+
+            <div class="flex md:hidden items-center gap-2">
+                <a href="{% url 'home' %}" class="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300">Explore</a>
+                <button onclick="toggleTheme()" class="w-9 h-9 flex items-center justify-center bg-slate-100 dark:bg-slate-800 rounded-full text-slate-600 dark:text-slate-300">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-white/90 dark:bg-slate-900/90 border-t border-slate-200/50 dark:border-slate-800 px-4 py-3 shadow-sm relative z-40">
+            <div class="max-w-3xl mx-auto flex gap-2">
+                <div class="relative flex-1">
+                    <i class="fa-solid fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input type="text" id="main-search" oninput="applyFilters()" placeholder="Search your listed properties..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-medium outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                </div>
+                <button onclick="toggleFilterModal(true)" class="w-11 h-11 shrink-0 flex items-center justify-center bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-xl transition-transform active:scale-95">
+                    <i class="fa-solid fa-sliders"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="pt-6 px-4 max-w-7xl mx-auto">
+        <div class="flex justify-between items-center mb-6">
+            <div>
+                <h1 id="listing-count" class="text-lg md:text-xl font-extrabold text-slate-800 dark:text-white">My Properties</h1>
+                <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Your properties, all in one place · Edit details or update photos anytime</p>
+            </div>
+            <a href="{% url 'owner_add_property' %}" class="md:hidden bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md flex items-center gap-1.5">
+                <i class="fa-solid fa-plus"></i> Add
+            </a>
+        </div>
+
+        <div id="grid" class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-6 transition-all duration-300"></div>
+    </main>
+
+    <!-- Mobile Bottom Navigation: My Properties, Add, Profile -->
+    <div class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 z-50 px-6 py-2 shadow-[0_-10px_40px_rgba(0,0,0,0.05)]">
+        <div class="flex justify-around items-center text-[10px] font-bold text-slate-400">
+            <a href="{% url 'owner_index' %}" class="flex flex-col items-center gap-1 p-2 nav-item-active transition-colors">
+                <i class="fa-solid fa-building text-lg mb-0.5"></i><span>My Properties</span>
+            </a>
+            <a href="{% url 'owner_add_property' %}" class="flex flex-col items-center gap-1 p-2 hover:text-blue-600 transition-colors">
+                <i class="fa-solid fa-circle-plus text-lg mb-0.5 text-blue-600 dark:text-blue-400"></i><span>Add</span>
+            </a>
+            <a href="{% url 'profile' %}" class="flex flex-col items-center gap-1 p-2 hover:text-blue-600 transition-colors">
+                <div class="w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 mb-0.5">
+                    <i class="fa-solid fa-user text-xs"></i>
+                </div>
+                <span>Profile</span>
+            </a>
+        </div>
+    </div>
+
+    <script>
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        let deleteTargetId = null;
+
+        let myProperties = [
+            {% for property in properties %}
+            {
+                id: {{ property.id }},
+                title: "{{ property.property_name|escapejs }}",
+                location: "{{ property.location|escapejs }}",
+                area: "{{ property.area|escapejs }}",
+                price: {{ property.price|floatformat:0 }},
+                bhk: parseInt("{{ property.property_name|escapejs }}".match(/\d+/)) || 2,
+                furnishing: "{{ property.type|escapejs }}",
+                buildingType: "{{ property.building_type|escapejs }}",
+                buildingTypeLabel: "{{ property.get_building_type_display|escapejs }}",
+                posterRole: "{{ property.get_poster_role_display|default:'Owner'|escapejs }}",
+                reviewStatus: "{{ property.review_status|escapejs }}",
+                dateAdded: "{{ property.created_at|date:'M d'|escapejs }}",
+                timestamp: new Date("{{ property.created_at|date:'c'|escapejs }}").getTime(),
+                media: [ {% for m in property.media.all %} { url: "{{ m.file.url|escapejs }}", type: "{{ m.media_type|escapejs }}" }, {% endfor %} ]
+            },
+            {% endfor %}
+        ];
+
+        function toggleTheme() { document.documentElement.classList.toggle('dark'); localStorage.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light'; }
+        function setFilterChip(group, val, btn) {
+            document.getElementById(`f-${group}`).value = val;
+            document.querySelectorAll(`.filter-chip[data-group="${group}"]`).forEach(el => {
+                el.classList.remove('filter-pill-active');
+                el.classList.add('bg-white', 'dark:bg-slate-900', 'text-slate-600', 'dark:text-slate-300');
+            });
+            btn.classList.add('filter-pill-active');
+            btn.classList.remove('bg-white', 'dark:bg-slate-900', 'text-slate-600', 'dark:text-slate-300');
+        }
+        function toggleFilterModal(show) {
+            const modal = document.getElementById('filter-modal'), sheet = document.getElementById('filter-sheet');
+            if (show) { modal.classList.remove('hidden'); modal.classList.add('flex'); setTimeout(() => sheet.classList.remove('translate-y-full'), 10); }
+            else { sheet.classList.add('translate-y-full'); setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300); }
+        }
+        function resetFilters() {
+            document.getElementById('main-search').value = "";
+            ['furnish', 'building'].forEach(group => {
+                const defaultBtn = document.querySelector(`.filter-chip[data-group="${group}"]`);
+                if (defaultBtn) setFilterChip(group, '', defaultBtn);
+            });
+            const sortDefault = document.querySelector('.filter-chip[data-group="sort"]');
+            if (sortDefault) setFilterChip('sort', 'newest', sortDefault);
+            applyFilters();
+        }
+        function openDeleteModal(e, id, name) {
+            e.stopPropagation(); deleteTargetId = id;
+            document.getElementById('delete-prop-name').innerText = `Delete "${name}" permanently?`;
+            const m = document.getElementById('delete-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function closeDeleteModal() {
+            deleteTargetId = null;
+            const m = document.getElementById('delete-modal'); m.classList.add('hidden'); m.classList.remove('flex');
+        }
+        async function confirmDeleteProperty() {
+            if (!deleteTargetId) return;
+            const btn = document.getElementById('confirm-del-btn');
+            btn.disabled = true; btn.innerText = "Deleting...";
+            try {
+                const res = await fetch(`/owner/delete/${deleteTargetId}/`, {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (res.ok) { myProperties = myProperties.filter(p => p.id !== deleteTargetId); closeDeleteModal(); applyFilters(); }
+            } catch (err) {}
+            btn.disabled = false; btn.innerText = "Delete";
+        }
+        function applyFilters() {
+            const furnish = document.getElementById('f-furnish').value, building = document.getElementById('f-building').value;
+            const sort = document.getElementById('f-sort').value, search = document.getElementById('main-search').value.toLowerCase().trim();
+            let filtered = myProperties.filter(p => {
+                if (building && p.buildingType !== building) return false;
+                if (furnish && p.furnishing !== furnish) return false;
+                if (search && !p.title.toLowerCase().includes(search) && !p.location.toLowerCase().includes(search) && !p.area.toLowerCase().includes(search)) return false;
+                return true;
+            });
+            if (sort === 'price_low') filtered.sort((a, b) => a.price - b.price);
+            else if (sort === 'price_high') filtered.sort((a, b) => b.price - a.price);
+            else filtered.sort((a, b) => b.timestamp - a.timestamp);
+            renderGrid(filtered);
+        }
+        function renderGrid(props) {
+            const grid = document.getElementById('grid');
+            document.getElementById('listing-count').innerText = `My Properties (${props.length})`;
+            if (props.length === 0) {
+                grid.innerHTML = `<div class="col-span-full py-16 px-4 bg-white dark:bg-slate-900 rounded-[2rem] border border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-center"><div class="w-16 h-16 rounded-2xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-2xl mb-4"><i class="fa-solid fa-house-medical"></i></div><h3 class="text-base font-extrabold text-slate-800 dark:text-white">No Properties Found</h3><p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-5 max-w-xs">List your house, flat, bungalow, or tenement in minutes.</p><a href="{% url 'owner_add_property' %}" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl text-xs font-bold shadow-lg shadow-blue-500/25"><i class="fa-solid fa-plus mr-1.5"></i> Add Your First Property</a></div>`;
+                return;
+            }
+            grid.innerHTML = props.map(p => {
+                const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
+                const title = esc(p.title), location = esc(p.location), area = esc(p.area), role = esc(p.posterRole), typeLabel = esc(p.buildingTypeLabel);
+                const firstMedia = p.media && p.media.length > 0 ? p.media[0] : { url: 'https://placehold.co/400x300/e2e8f0/475569?text=No+Image', type: 'IMAGE' };
+                const safeUrl = esc(firstMedia.url);
+                const mediaHtml = firstMedia.type === 'VIDEO'
+                    ? `<video src="${safeUrl}" muted autoplay loop playsinline class="media-preview"></video>`
+                    : `<img src="${safeUrl}" class="media-preview" alt="${title}" loading="lazy">`;
+                return `
+                    <div class="property-card bg-white dark:bg-slate-900 rounded-[1.5rem] overflow-hidden border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col relative">
+                        <div class="aspect-[4/3] w-full overflow-hidden relative bg-slate-100 dark:bg-slate-800 group cursor-pointer" onclick="window.location.href='/property/${p.id}/?from=owner'">
+                            ${mediaHtml}
+                            <div class="absolute inset-0 card-image-overlay opacity-80 group-hover:opacity-100 transition-opacity"></div>
+                            <div class="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10">
+                                <span class="bg-blue-600/90 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm uppercase">${typeLabel}</span>
+                                <span class="bg-emerald-600/90 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm uppercase">${role}</span>
+                            </div>
+                            <div class="absolute bottom-3 left-3 right-3 z-10 flex justify-between items-end">
+                                <div>
+                                    <p class="text-white/80 text-[10px] font-bold uppercase tracking-wider mb-0.5">Monthly Rent</p>
+                                    <p class="text-white font-black text-xl leading-none">₹${p.price.toLocaleString('en-IN')}</p>
+                                </div>
+                                <span class="text-white/60 text-[10px] font-semibold">${p.dateAdded}</span>
+                            </div>
+                        </div>
+                        <div class="p-4 flex flex-col flex-1 bg-white dark:bg-slate-900">
+                            <h3 class="text-sm font-extrabold text-slate-900 dark:text-white line-clamp-1 mb-1">${title}</h3><span class="vh-review-badge ${p.reviewStatus === 'APPROVED' ? 'is-approved' : p.reviewStatus === 'REJECTED' ? 'is-rejected' : 'is-pending'}">${p.reviewStatus === 'APPROVED' ? 'Approved' : p.reviewStatus === 'REJECTED' ? 'Rejected' : 'Pending verification'}</span>
+                            <div class="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 mb-3">
+                                <i class="fas fa-location-dot text-blue-500 text-[10px]"></i>
+                                <span class="text-xs font-semibold truncate">${location}, ${area}</span>
+                            </div>
+                            <div class="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
+                                <a href="/property/${p.id}/?from=owner" class="flex-1 text-center py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">View</a>
+                                <a href="/owner/edit/${p.id}/" class="flex-1 text-center py-2 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 text-xs font-bold hover:bg-blue-100 transition-colors"><i class="fa-solid fa-pen mr-1"></i> Edit</a>
+                                <button onclick="openDeleteModal(event, ${p.id}, myProperties.find(item => item.id === ${p.id})?.title || 'this property')" class="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-900/20 text-rose-500 flex items-center justify-center hover:bg-rose-100 transition-colors" title="Delete"><i class="fa-solid fa-trash-can text-xs"></i></button>
+                            </div>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+        window.addEventListener('DOMContentLoaded', () => applyFilters());
+    </script>
+</body>
+</html>
