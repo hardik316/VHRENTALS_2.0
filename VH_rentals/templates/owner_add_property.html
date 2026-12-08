@@ -72,7 +72,7 @@
             {% csrf_token %}
             <input type="hidden" name="property_id" value="{{ edit_property.id|default:'' }}">
             <input type="hidden" name="poster_index" id="poster-index" value="0">
-
+            
             <!-- STEP 1: OWNER OR AGENT -->
             <section id="role-section" class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm">
                 <div class="flex items-center gap-3 mb-4">
@@ -129,10 +129,11 @@
                     <div>
                         <label class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1.5 block">Furnishing Status *</label>
                         <input type="hidden" name="type" id="furnish-type" value="{{ edit_property.type|default:'SEMI' }}">
-                        <div class="grid grid-cols-3 gap-2">
-                            <button type="button" onclick="selectFurnish('FULL', this)" data-furnish="FULL" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all">Full</button>
-                            <button type="button" onclick="selectFurnish('SEMI', this)" data-furnish="SEMI" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all">Semi</button>
-                            <button type="button" onclick="selectFurnish('UNFURNISHED', this)" data-furnish="UNFURNISHED" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold transition-all">Unfurnished</button>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <button type="button" onclick="selectFurnish('FULL', this)" data-furnish="FULL" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition-all">Full Furnished</button>
+                            <button type="button" onclick="selectFurnish('SEMI', this)" data-furnish="SEMI" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition-all">Semi Furnished</button>
+                            <button type="button" onclick="selectFurnish('KITCHEN_FIXED', this)" data-furnish="KITCHEN_FIXED" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition-all">Kitchen Fixed</button>
+                            <button type="button" onclick="selectFurnish('UNFURNISHED', this)" data-furnish="UNFURNISHED" class="furnish-btn py-2.5 px-2 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition-all">Unfurnished</button>
                         </div>
                     </div>
 
@@ -158,11 +159,34 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Area / Locality *</label>
-                        <input type="text" name="area" required value="{{ edit_property.area|default:'' }}" placeholder="e.g. Satellite, Thaltej" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                        <div class="flex gap-2 mt-1">
+                            <select name="area" id="area-select" required class="flex-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                                <option value="">Select Area</option>
+                                {% for area_name in areas %}
+                                    <option value="{{ area_name }}" {% if edit_property.area == area_name %}selected{% endif %}>{{ area_name }}</option>
+                                {% endfor %}
+                                {% if edit_property.area and edit_property.area not in areas %}
+                                    <option value="{{ edit_property.area }}" selected>{{ edit_property.area }}</option>
+                                {% endif %}
+                            </select>
+                            <button type="button" onclick="openAddAreaModal()" title="Add new area" class="w-12 shrink-0 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center justify-center shadow-sm">
+                                <i class="fa-solid fa-plus"></i>
+                            </button>
+                        </div>
                     </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Project Name</label>
+                        <input type="text" name="project_name" value="{{ edit_property.project_name|default:'' }}" placeholder="e.g. Goyal Orchid, Sun South Winds" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Full Location Address *</label>
                         <input type="text" name="location" required value="{{ edit_property.location|default:'' }}" placeholder="Society name, street, landmark" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wide">Available From</label>
+                        <input type="date" name="available_from" value="{{ edit_property.available_from|date:'Y-m-d' }}" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 outline-none focus:border-blue-500 text-sm font-medium">
                     </div>
                 </div>
                 <div class="vh-map-input rounded-2xl p-4">
@@ -248,7 +272,7 @@
                             <span class="text-xs font-bold mb-2">AC Units</span>
                             <div class="flex items-center gap-2">
                                 <button type="button" onclick="stepCount('ac_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
-                                <input type="number" readonly name="ac_count" id="ac_count" value="{{ edit_property.ac_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <input type="number" min="0" oninput="clampCount(this)" name="ac_count" id="ac_count" value="{{ edit_property.ac_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
                                 <button type="button" onclick="stepCount('ac_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
                             </div>
                         </div>
@@ -258,7 +282,7 @@
                             <span class="text-xs font-bold mb-2">Beds</span>
                             <div class="flex items-center gap-2">
                                 <button type="button" onclick="stepCount('bed_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
-                                <input type="number" readonly name="bed_count" id="bed_count" value="{{ edit_property.bed_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <input type="number" min="0" oninput="clampCount(this)" name="bed_count" id="bed_count" value="{{ edit_property.bed_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
                                 <button type="button" onclick="stepCount('bed_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
                             </div>
                         </div>
@@ -268,7 +292,7 @@
                             <span class="text-xs font-bold mb-2">Sofa Seats</span>
                             <div class="flex items-center gap-2">
                                 <button type="button" onclick="stepCount('sofa_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
-                                <input type="number" readonly name="sofa_count" id="sofa_count" value="{{ edit_property.sofa_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <input type="number" min="0" oninput="clampCount(this)" name="sofa_count" id="sofa_count" value="{{ edit_property.sofa_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
                                 <button type="button" onclick="stepCount('sofa_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
                             </div>
                         </div>
@@ -278,7 +302,7 @@
                             <span class="text-xs font-bold mb-2">Wardrobes</span>
                             <div class="flex items-center gap-2">
                                 <button type="button" onclick="stepCount('wardrobe_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
-                                <input type="number" readonly name="wardrobe_count" id="wardrobe_count" value="{{ edit_property.wardrobe_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <input type="number" min="0" oninput="clampCount(this)" name="wardrobe_count" id="wardrobe_count" value="{{ edit_property.wardrobe_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
                                 <button type="button" onclick="stepCount('wardrobe_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
                             </div>
                         </div>
@@ -288,7 +312,7 @@
                             <span class="text-xs font-bold mb-2">Geysers</span>
                             <div class="flex items-center gap-2">
                                 <button type="button" onclick="stepCount('geyser_count', -1)" class="w-7 h-7 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 font-bold text-sm">-</button>
-                                <input type="number" readonly name="geyser_count" id="geyser_count" value="{{ edit_property.geyser_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
+                                <input type="number" min="0" oninput="clampCount(this)" name="geyser_count" id="geyser_count" value="{{ edit_property.geyser_count|default:'0' }}" class="w-8 text-center bg-transparent font-extrabold text-sm outline-none">
                                 <button type="button" onclick="stepCount('geyser_count', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-sm">+</button>
                             </div>
                         </div>
@@ -297,10 +321,11 @@
 
                 <div>
                     <label class="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3 block">Other Amenities</label>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_gas_line" class="hidden" {% if edit_property.has_gas_line %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-fire-flame-simple text-lg"></i><span class="text-xs font-bold">Gas Line</span></div></label>
                         <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_lift" class="hidden" {% if edit_property.has_lift %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-elevator text-lg"></i><span class="text-xs font-bold">Elevator / Lift</span></div></label>
                         <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_modular_kitchen" class="hidden" {% if edit_property.has_modular_kitchen %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-kitchen-set text-lg"></i><span class="text-xs font-bold">Modular Kitchen</span></div></label>
-                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_fridge" class="hidden" {% if edit_property.has_fridge %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-snowflake text-lg"></i><span class="text-xs font-bold">Refrigerator</span></div></label>
+                        <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_fridge" class="hidden" {% if edit_property.has_fridge %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-snowflake text-lg"></i><span class="text-xs font-bold">Fridge</span></div></label>
                         <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_tv" class="hidden" {% if edit_property.has_tv %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-tv text-lg"></i><span class="text-xs font-bold">Television</span></div></label>
                         <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_washing_machine" class="hidden" {% if edit_property.has_washing_machine %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-soap text-lg"></i><span class="text-xs font-bold">Washing Machine</span></div></label>
                         <label class="amenity-card cursor-pointer"><input type="checkbox" name="has_wifi" class="hidden" {% if edit_property.has_wifi %}checked{% endif %}><div class="p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 flex items-center gap-3 transition-all"><i class="fa-solid fa-wifi text-lg"></i><span class="text-xs font-bold">Wi-Fi Internet</span></div></label>
@@ -330,10 +355,9 @@
                     <p class="text-xs font-bold text-slate-400 uppercase">Existing Media</p>
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {% for m in edit_property.media.all %}
-                        <div class="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 aspect-square bg-slate-100 dark:bg-slate-800" id="existing-media-{{ m.id }}">
+                        <div class="existing-media-card relative rounded-xl overflow-hidden border-2 {% if m.is_poster %}border-blue-600{% else %}border-slate-200 dark:border-slate-700{% endif %} aspect-square bg-slate-100 dark:bg-slate-800" id="existing-media-{{ m.id }}">
                             {% if m.media_type == 'IMAGE' %}<img src="{{ m.file.url }}" class="w-full h-full object-cover">{% else %}<div class="w-full h-full flex items-center justify-center bg-slate-900 text-white"><i class="fa-solid fa-play"></i></div>{% endif %}
-                            <button type="button" onclick="deleteExistingMedia({{ m.id }})" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-rose-600 text-white text-xs flex items-center justify-center shadow"><i class="fa-solid fa-trash-can"></i></button>
-                            {% if m.is_poster %}<span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-blue-600 text-white text-[9px] font-bold">Cover</span>{% endif %}
+                            <button type="button" onclick="deleteExistingMedia({{ m.id }})" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-rose-600 text-white text-xs flex items-center justify-center shadow" title="Delete media"><i class="fa-solid fa-trash-can"></i></button>
                         </div>
                         {% endfor %}
                     </div>
@@ -341,6 +365,33 @@
                 {% endif %}
 
                 <div id="new-media-preview" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+            </section>
+
+
+            <!-- FAVORITE PHOTO (FOR SHARING ONLY) -->
+            <section id="favorite-photo-section" class="bg-white dark:bg-slate-900 rounded-[2rem] p-6 md:p-8 border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <span class="w-7 h-7 rounded-full bg-amber-500 text-white text-xs font-extrabold flex items-center justify-center"><i class="fa-solid fa-share-nodes"></i></span>
+                        <div>
+                            <h2 class="text-base font-extrabold">Favorite Photo (For Sharing Only)</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Promotional image used for property sharing &amp; social previews. Does not change the listing gallery.</p>
+                        </div>
+                    </div>
+                </div>
+                <input type="hidden" name="remove_favorite_photo" id="remove-favorite-photo" value="0">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                    <label for="favorite-photo-input" class="block border-2 border-dashed border-amber-300 dark:border-amber-700 rounded-2xl p-5 text-center hover:border-amber-500 hover:bg-amber-50/40 cursor-pointer transition-all">
+                        <input type="file" name="favorite_photo" id="favorite-photo-input" accept=".jpg,.jpeg,.png,.webp,.gif,.avif" class="hidden" onchange="previewFavoritePhoto(event)">
+                        <i class="fa-solid fa-image text-amber-500 text-2xl mb-1.5"></i>
+                        <p class="text-xs font-bold text-slate-700 dark:text-slate-200">{% if edit_property.favorite_photo %}Replace Favorite Photo{% else %}Upload Favorite Photo{% endif %}</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">JPG, PNG, WebP (Max 30 MB)</p>
+                    </label>
+                    <div id="favorite-photo-preview-box" class="{% if not edit_property.favorite_photo %}hidden{% endif %} relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 aspect-[4/3] max-h-48">
+                        <img id="favorite-photo-preview-img" src="{% if edit_property.favorite_photo %}{{ edit_property.favorite_photo.url }}{% endif %}" alt="Favorite Photo Preview" class="w-full h-full object-contain">
+                        <button type="button" onclick="clearFavoritePhoto()" class="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow"><i class="fa-solid fa-trash-can mr-1"></i>Remove</button>
+                    </div>
+                </div>
             </section>
 
             <div class="flex gap-3">
@@ -431,6 +482,26 @@
             document.querySelectorAll('.psub-btn').forEach(b => b.classList.remove('pill-active'));
             if (btn) btn.classList.add('pill-active');
         }
+
+        function clampCount(inp) {
+            const val = parseInt(inp.value, 10);
+            inp.value = isNaN(val) || val < 0 ? 0 : Math.min(100, val);
+        }
+        function previewFavoritePhoto(e) {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            document.getElementById('remove-favorite-photo').value = '0';
+            const img = document.getElementById('favorite-photo-preview-img');
+            img.src = URL.createObjectURL(file);
+            document.getElementById('favorite-photo-preview-box').classList.remove('hidden');
+        }
+        function clearFavoritePhoto() {
+            document.getElementById('favorite-photo-input').value = '';
+            document.getElementById('remove-favorite-photo').value = '1';
+            document.getElementById('favorite-photo-preview-img').src = '';
+            document.getElementById('favorite-photo-preview-box').classList.add('hidden');
+        }
+
         function stepCount(id, delta) {
             const inp = document.getElementById(id);
             inp.value = Math.max(0, (parseInt(inp.value) || 0) + delta);
@@ -443,6 +514,26 @@
             document.getElementById('poster-index').value = '0';
             renderNewMedia();
         });
+        function setExistingPoster(mediaId) {
+            document.getElementById('poster-media-id').value = String(mediaId);
+            document.querySelectorAll('.existing-media-card').forEach(el => {
+                el.classList.remove('border-blue-600');
+                el.classList.add('border-slate-200', 'dark:border-slate-700');
+                el.querySelector('.js-existing-star')?.classList.remove('bg-blue-600', 'text-white');
+                el.querySelector('.js-existing-star')?.classList.add('bg-black/45', 'text-white/80');
+                el.querySelector('.js-existing-cover-badge')?.classList.add('hidden');
+            });
+            const card = document.getElementById('existing-media-' + mediaId);
+            if (card) {
+                card.classList.add('border-blue-600');
+                card.classList.remove('border-slate-200', 'dark:border-slate-700');
+                card.querySelector('.js-existing-star')?.classList.add('bg-blue-600', 'text-white');
+                card.querySelector('.js-existing-star')?.classList.remove('bg-black/45', 'text-white/80');
+                card.querySelector('.js-existing-cover-badge')?.classList.remove('hidden');
+            }
+            showToast('Favorite photo selected!');
+        }
+
         function setPoster(idx) { document.getElementById('poster-index').value = idx; renderNewMedia(); }
         function safeOwnerText(value) { return String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
         function renderNewMedia() {
@@ -490,6 +581,64 @@
             document.getElementById('tenant-dropdown-label').innerText = TENANT_LABELS[initTenant] || 'Any (Family & Bachelors)';
             setParkingYesNo(document.getElementById('has-parking').value || 'NO');
         });
+    </script>
+
+    <!-- Add Area Modal -->
+    <div id="add-area-modal" class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-6 border border-slate-100 dark:border-slate-800 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-extrabold">Add New Area</h3>
+                <button type="button" onclick="closeAddAreaModal()" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div>
+                <label class="text-xs font-bold text-slate-500 uppercase">Area / Locality Name</label>
+                <input type="text" id="new-area-input" placeholder="e.g. Prahlad Nagar" class="w-full mt-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-medium outline-none focus:border-blue-500">
+            </div>
+            <div class="flex gap-2.5">
+                <button type="button" onclick="closeAddAreaModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-xs">Cancel</button>
+                <button type="button" onclick="saveNewArea()" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">Add Area</button>
+            </div>
+        </div>
+    </div>
+    <script>
+        function openAddAreaModal() {
+            const m = document.getElementById('add-area-modal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+            document.getElementById('new-area-input').value = '';
+            document.getElementById('new-area-input').focus();
+        }
+        function closeAddAreaModal() {
+            const m = document.getElementById('add-area-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+        }
+        async function saveNewArea() {
+            const name = document.getElementById('new-area-input').value.trim();
+            if (!name) return showToast('Enter an area name.', true);
+            try {
+                const res = await fetch('{% url "add_area" %}', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                    body: JSON.stringify({ name })
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    const sel = document.getElementById('area-select');
+                    let opt = Array.from(sel.options).find(o => o.value.toLowerCase() === data.name.toLowerCase());
+                    if (!opt) {
+                        opt = new Option(data.name, data.name, true, true);
+                        sel.add(opt);
+                    } else {
+                        opt.selected = true;
+                    }
+                    closeAddAreaModal();
+                    showToast('Area added!');
+                } else {
+                    showToast(data.error || 'Could not add area.', true);
+                }
+            } catch (err) {
+                showToast('Network error adding area.', true);
+            }
+        }
     </script>
 </body>
 </html>

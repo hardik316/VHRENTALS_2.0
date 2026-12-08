@@ -370,3 +370,148 @@ body.vh-ui.vh-property-detail #gallery-main-media > video {
     position: relative !important;
     z-index: 1 !important;
 }
+
+/* V5: Unified mobile & desktop property cards */
+@media (max-width: 767px) {
+  body.vh-ui.vh-explore .property-card .vh-furnishing-badge { display: inline-flex !important; }
+  body.vh-ui.vh-explore .property-card .absolute.top-3.left-3 { flex-wrap: wrap !important; overflow: visible !important; }
+  body.vh-ui.vh-explore .property-card .absolute.top-3.left-3 > span:nth-child(2) { display: inline-flex !important; }
+  body.vh-ui.vh-explore .property-card .absolute.top-3.left-3 > span { font-size: 9px !important; padding: 3px 6px !important; }
+  body.vh-ui.vh-explore .property-card .absolute.bottom-3.left-3 span { display: inline-block !important; }
+  body.vh-ui.vh-explore .property-card > .p-4 { padding: 10px 11px 12px !important; }
+  body.vh-ui.vh-explore .property-card h3 { font-size: 12px !important; line-height: 1.35 !important; }
+}
+
+/* V6: Bounded CRM Table Viewport, Native 2-Direction Scrollbars, Sticky Header */
+body.vh-ui {
+  max-width: 100%;
+  overflow-x: clip;
+}
+.crm-layout {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.crm-main {
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 100%;
+}
+.vh-crm-table-shell {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid #0f172a;
+  background: #fff;
+}
+.vh-crm-table-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  max-height: 65vh;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #e2e8f0;
+  outline: none;
+}
+@media (max-width: 767px) {
+  .vh-crm-table-wrap {
+    max-height: 62vh;
+  }
+}
+.vh-crm-table-wrap.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.vh-crm-table-wrap::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.vh-crm-table-wrap::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+.vh-crm-table-wrap::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 10px;
+}
+.vh-crm-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+.vh-crm-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.vh-crm-table th,
+.vh-crm-table td {
+  border-right: 1px solid #cbd5e1;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 7px 9px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.vh-crm-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  border-right: 1px solid rgba(255,255,255,0.2);
+  border-bottom: 1px solid #0f172a;
+}
+
+/* V7: contain CRM tables within the content viewport; no document-wide x-scroll */
+html:has(body.vh-crm), html:has(body.vh-admin-dashboard) { max-width:100%; overflow-x:hidden; }
+body.vh-crm,body.vh-admin-dashboard { width:100%;max-width:100%;overflow-x:hidden; }
+body.vh-crm .crm-layout,body.vh-admin-dashboard .crm-layout {width:100%;max-width:100vw;min-width:0;overflow:clip;}
+body.vh-crm .crm-main,body.vh-admin-dashboard .crm-main {flex:1 1 0;min-width:0;width:0;max-width:100%;overflow-x:clip;}
+body.vh-crm .crm-main > div,body.vh-admin-dashboard .crm-main > div {min-width:0;max-width:100%;}
+body.vh-crm .vh-crm-table-shell,body.vh-admin-dashboard .vh-crm-table-shell {width:100%;min-width:0;max-width:100%;overflow:hidden;}
+body.vh-crm .vh-crm-table-wrap,body.vh-admin-dashboard .vh-crm-table-wrap {width:100%;max-width:100%;min-width:0;max-height:65vh;overflow:auto;touch-action:pan-x pan-y;overscroll-behavior-x:contain;overscroll-behavior-y:auto;scrollbar-gutter:stable;scrollbar-width:thin;}
+body.vh-crm .vh-crm-table,body.vh-admin-dashboard .vh-crm-table {width:max-content;min-width:100%;max-width:none;}
+@media(min-width:1024px){
+ html.vh-sidebar-collapsed body.vh-crm #admin-sidebar,html.vh-sidebar-collapsed body.vh-admin-dashboard #admin-sidebar {display:none!important;}
+ html.vh-sidebar-collapsed body.vh-crm .crm-main,html.vh-sidebar-collapsed body.vh-admin-dashboard .crm-main {width:100%;}
+}
+@media(max-width:1023px){body.vh-crm .crm-main,body.vh-admin-dashboard .crm-main {width:100%;}}
+
+/* VH Rentals: final CRM viewport/scroll + fully hidden desktop navigation */
+html, body { max-width: 100%; }
+body.vh-crm, body.vh-admin-dashboard { overflow-x: hidden !important; }
+body.vh-crm .crm-layout, body.vh-admin-dashboard .crm-layout {display:flex!important;width:100%!important;max-width:100%!important;min-width:0!important;overflow:visible!important;}
+body.vh-crm .crm-main, body.vh-admin-dashboard .crm-main {flex:1 1 0%!important;width:0!important;min-width:0!important;max-width:100%!important;overflow-x:clip!important;}
+body.vh-crm .crm-main > div,body.vh-admin-dashboard .crm-main > div {min-width:0!important;max-width:100%!important;}
+body.vh-crm .vh-crm-table-shell,body.vh-admin-dashboard .vh-crm-table-shell {display:block!important;position:relative;width:100%!important;max-width:100%!important;min-width:0!important;overflow:hidden!important;}
+body.vh-crm .vh-crm-table-wrap,body.vh-admin-dashboard .vh-crm-table-wrap {display:block!important;box-sizing:border-box;width:100%!important;max-width:100%!important;min-width:0!important;max-height:65vh!important;overflow-x:auto!important;overflow-y:auto!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#8795aa #e9eef5;}
+body.vh-crm .vh-crm-table,body.vh-admin-dashboard .vh-crm-table {width:max-content!important;min-width:100%!important;max-width:none!important;table-layout:auto;}
+body.vh-crm .vh-crm-table thead th,body.vh-admin-dashboard .vh-crm-table thead th {position:sticky;top:0;z-index:5;}
+@media(min-width:1024px){
+ html.vh-sidebar-collapsed body.vh-crm #admin-sidebar,html.vh-sidebar-collapsed body.vh-admin-dashboard #admin-sidebar {display:none!important;width:0!important;min-width:0!important;flex-basis:0!important;margin:0!important;padding:0!important;border:0!important;}
+ html.vh-sidebar-collapsed body.vh-crm .crm-main,html.vh-sidebar-collapsed body.vh-admin-dashboard .crm-main {flex:1 1 100%!important;width:100%!important;max-width:100%!important;}
+}
+@media(max-width:1023px){body.vh-crm .crm-main,body.vh-admin-dashboard .crm-main {width:100%!important;}}
+
+/* CRM FINAL: prevent page overflow; scroll ONLY inside table */
+html:has(.crm-layout), body:has(.crm-layout) {width:100%!important;max-width:100%!important;overflow-x:hidden!important;margin:0;}
+body:has(.crm-layout) .crm-layout {display:flex!important;width:100%!important;max-width:100%!important;min-width:0!important;overflow:visible!important;}
+body:has(.crm-layout) .crm-main {display:flex!important;flex:1 1 0%!important;width:0!important;min-width:0!important;max-width:100%!important;overflow-x:hidden!important;}
+body:has(.crm-layout) .crm-main > * {min-width:0!important;max-width:100%!important;box-sizing:border-box;}
+body:has(.crm-layout) .vh-crm-table-shell {display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;overflow:hidden!important;}
+body:has(.crm-layout) .vh-crm-table-wrap {display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;max-height:65vh!important;overflow-x:auto!important;overflow-y:auto!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#8795aa #e9eef5;}
+body:has(.crm-layout) .vh-crm-table-wrap > table {width:max-content!important;min-width:100%!important;max-width:none!important;table-layout:auto!important;}
+body:has(.crm-layout) .vh-crm-table-wrap thead th {position:sticky;top:0;z-index:4;}
+@media(min-width:1024px){html.vh-sidebar-collapsed body:has(.crm-layout) #admin-sidebar {display:none!important;width:0!important;min-width:0!important;flex:none!important;}
+html.vh-sidebar-collapsed body:has(.crm-layout) .crm-main {width:100%!important;flex:1 1 100%!important;}}

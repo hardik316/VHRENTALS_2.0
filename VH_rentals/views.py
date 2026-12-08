@@ -1,11 +1,12 @@
 import json
 import csv
 import io
+import re
 import subprocess
 import sys
 import os
 import signal
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from urllib.parse import quote
 
@@ -19,8 +20,9 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponse, JsonResponse
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
+from django.utils import timezone
 
-from .models import Customer, Owner, Property, PropertyMedia, FavoriteProperty
+from .models import Area, Customer, Owner, Property, PropertyMedia, FavoriteProperty
 from .services import PropertyInputError, save_listing, reset_media_status
 
 
@@ -84,6 +86,15 @@ def clean_phone_number(value):
     return digits
 
 
+def format_whatsapp_number(phone):
+    digits = ''.join(ch for ch in str(phone or '') if ch.isdigit())
+    if not digits:
+        return ''
+    if len(digits) == 10:
+        return '91' + digits
+    return digits
+
+
 def parse_date_value(value):
     value = (value or '').strip()
     if not value:
@@ -106,6 +117,12 @@ def safe_int(value, default=0):
 def get_per_page(request):
     per_page = safe_int(request.GET.get('per_page'), 25)
     return per_page if per_page in [10, 25, 50, 100] else 25
+
+
+def get_all_areas():
+    area_names = set(Area.objects.values_list('name', flat=True))
+    area_names.update(a for a in Property.objects.exclude(area='').values_list('area', flat=True) if a)
+    return sorted(area_names, key=lambda s: s.lower())
 
 
 def get_user_phone(user):
@@ -157,6 +174,42 @@ def tenant_combo_from_property(prop):
     if f and b and not g:
         return 'FAMILY_BOYS'
     return 'ALL'
+
+
+# ================= AREA API =================
+
+@require_POST
+def add_area(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({'status': 'unauthorized', 'error': 'Login required.'}, status=401)
+    name = ''
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            data = json.loads(request.body)
+            name = (data.get('name') or '').strip()
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'status': 'error', 'error': 'Invalid JSON.'}, status=400)
+    else:
+        name = (request.POST.get('name') or '').strip()
+    if not name or len(name) > 100:
+        return JsonResponse({'status': 'error', 'error': 'Enter a valid area name (1-100 characters).'}, status=400)
+    existing = Area.objects.filter(name__iexact=name).first()
+    if existing:
+        return JsonResponse({'status': 'success', 'name': existing.name, 'created': False})
+    area = Area.objects.create(name=name)
+    return JsonResponse({'status': 'success', 'name': area.name, 'created': True})
+
+
+
+
+@superuser_required
+def search_areas(request):
+    q = (request.GET.get('q') or '').strip()
+    qs = Area.objects.all()
+    if q:
+        qs = qs.filter(name__icontains=q)
+    results = [{'id': a.id, 'name': a.name} for a in qs.order_by('name')[:25]]
+    return JsonResponse({'results': results})
 
 
 # ================= ON-DEMAND REEL PROCESS (SUPERUSER ONLY) =================
@@ -228,8 +281,8 @@ def check_reel_status(request, property_id):
 
 def public_property_search(request):
     query = (request.GET.get('q') or '').strip()[:150]
-    terms = [w for w in __import__('re').findall(r'[a-z0-9]+', query.lower()) if len(w) > 2 and w not in {'the', 'for', 'rent', 'want', 'need', 'show', 'property', 'properties', 'please', 'find', 'with', 'near'}]
-    qs = Property.objects.filter(review_status='APPROVED').order_by('-id')
+    terms = [w for w in re.findall(r'[a-z0-9]+', query.lower()) if len(w) > 2 and w not in {'the', 'for', 'rent', 'want', 'need', 'show', 'property', 'properties', 'please', 'find', 'with', 'near'}]
+    qs = Property.objects.filter(review_status='APPROVED', is_active=True).order_by('-id')
     if not terms:
         return JsonResponse({'properties': []})
     from functools import reduce
@@ -244,7 +297,7 @@ def vh_agent(request):
 
 
 def home(request):
-    properties = Property.objects.prefetch_related('media').filter(review_status='APPROVED').order_by('-id')
+    properties = Property.objects.prefetch_related('media').filter(review_status='APPROVED', is_active=True).order_by('-id')
     user_favorites = []
     if request.user.is_authenticated:
         user_favorites = list(
@@ -257,18 +310,35 @@ def home(request):
 
 
 def property_detail(request, pk):
-    visible = Q(review_status='APPROVED')
-    if request.user.is_authenticated:
-        if request.user.is_superuser:
-            visible = Q()
-        else:
-            visible |= Q(posted_by=request.user) | Q(owners__user=request.user)
+    if not request.user.is_authenticated:
+        return redirect(f'/?login_required=1&next={quote(request.get_full_path(), safe="")}')
+
+    if request.user.is_superuser:
+        visible = Q()
+    else:
+        visible = Q(review_status='APPROVED', is_active=True) | Q(posted_by=request.user) | Q(owners__user=request.user)
     property_obj = get_object_or_404(Property.objects.prefetch_related('media').filter(visible).distinct(), pk=pk)
-    is_favorite = (request.user.is_authenticated and
-                   FavoriteProperty.objects.filter(user=request.user, property=property_obj).exists())
+    is_favorite = FavoriteProperty.objects.filter(user=request.user, property=property_obj).exists()
+    share_rel = property_obj.get_share_photo_url()
+    share_photo_url = f"{request.scheme}://{request.get_host()}{share_rel}" if share_rel else ''
     return render(request, 'property_detail.html', {
         'property': property_obj,
         'is_favorite': is_favorite,
+        'share_photo_url': share_photo_url,
+        'share_photo_rel': share_rel,
+        'amenity_count': property_obj.get_amenity_count(),
+    })
+
+
+def property_preview(request, pk):
+    property_obj = get_object_or_404(Property.objects.prefetch_related('media'), pk=pk, review_status='APPROVED', is_active=True)
+    share_rel = property_obj.get_share_photo_url()
+    share_photo_url = f"{request.scheme}://{request.get_host()}{share_rel}" if share_rel else ''
+    detail_url = f"{request.scheme}://{request.get_host()}/property/{property_obj.pk}/"
+    return render(request, 'property_preview.html', {
+        'property': property_obj,
+        'share_photo_url': share_photo_url,
+        'detail_url': detail_url,
     })
 
 
@@ -317,6 +387,7 @@ def owner_add_property(request):
     return render(request, 'owner_add_property.html', {
         'edit_property': None,
         'tenant_combo': 'ALL',
+        'areas': get_all_areas(),
         'building_choices': Property.BUILDING_TYPE_CHOICES,
         'furnishing_choices': Property.PROPERTY_TYPE_CHOICES,
         'parking_choices': Property.PARKING_CHOICES,
@@ -335,6 +406,7 @@ def owner_edit_property(request, pk):
     return render(request, 'owner_add_property.html', {
         'edit_property': prop,
         'tenant_combo': tenant_combo_from_property(prop),
+        'areas': get_all_areas(),
         'building_choices': Property.BUILDING_TYPE_CHOICES,
         'furnishing_choices': Property.PROPERTY_TYPE_CHOICES,
         'parking_choices': Property.PARKING_CHOICES,
@@ -355,6 +427,7 @@ def owner_save_property(request):
         prop = save_listing(
             request.POST, request.FILES.getlist('files'), existing=existing,
             user=request.user, owner_profile=None, is_owner=True,
+            favorite_photo=request.FILES.get('favorite_photo'),
         )
     except (PropertyInputError, ValidationError) as exc:
         return JsonResponse({'status': 'error', 'error': str(exc)}, status=400)
@@ -500,7 +573,7 @@ def toggle_favorite(request):
                 raise ValueError('JSON object required')
         except (ValueError, UnicodeDecodeError):
             return JsonResponse({'status': 'error', 'message': 'Invalid JSON request.'}, status=400)
-        property_obj = get_object_or_404(Property, id=data.get('property_id'), review_status='APPROVED')
+        property_obj = get_object_or_404(Property, id=data.get('property_id'), review_status='APPROVED', is_active=True)
         fav, created = FavoriteProperty.objects.get_or_create(user=request.user, property=property_obj)
         if not created:
             fav.delete()
@@ -529,7 +602,6 @@ def api_update_profile(request):
         if len(phone) != 10:
             return JsonResponse({'status': 'error', 'message': 'Please enter a valid 10-digit mobile number.'}, status=400)
 
-
         conflict = (Customer.objects.filter(phone=phone, user__isnull=False).exclude(user=request.user).exists() or
                     Owner.objects.filter(phone=phone, user__isnull=False).exclude(user=request.user).exists())
         if conflict:
@@ -553,7 +625,7 @@ def api_update_profile(request):
             prof.save()
         elif not hasattr(request.user, 'owner_profile'):
             Customer.objects.create(
-                user=request.user,
+                user=user if False else request.user,
                 name=name or request.user.username,
                 phone=phone,
                 area=area,
@@ -568,9 +640,76 @@ def api_update_profile(request):
 
 @superuser_required
 def admin_dashboard(request):
-    properties = Property.objects.prefetch_related('media').all().order_by('-id')
+    properties = Property.objects.prefetch_related('media', 'owners').all()
+    filters = {
+        'q': request.GET.get('q', '').strip(),
+        'date_from': request.GET.get('date_from', '').strip(),
+        'date_to': request.GET.get('date_to', '').strip(),
+        'bhk': [b.strip() for b in request.GET.getlist('bhk') if b.strip()],
+        'area': request.GET.get('area', '').strip(),
+        'price_min': request.GET.get('price_min', '').strip(),
+        'price_max': request.GET.get('price_max', '').strip(),
+    }
+    if filters['q']:
+        q_val = filters['q']
+        properties = properties.filter(
+            Q(property_name__icontains=q_val) |
+            Q(project_name__icontains=q_val) |
+            Q(area__icontains=q_val) |
+            Q(location__icontains=q_val) |
+            Q(description__icontains=q_val)
+        )
+    if filters['date_from']:
+        d_from = parse_date_value(filters['date_from'])
+        if d_from:
+            properties = properties.filter(created_at__date__gte=d_from)
+    if filters['date_to']:
+        d_to = parse_date_value(filters['date_to'])
+        if d_to:
+            properties = properties.filter(created_at__date__lte=d_to)
+    if filters['bhk']:
+        bhk_val = re.escape(filters['bhk'])
+        properties = properties.filter(property_name__iregex=rf'(^|\s){bhk_val}\s*bhk\b')
+    if filters['area']:
+        properties = properties.filter(area__iexact=filters['area'])
+    if filters['price_min']:
+        try:
+            properties = properties.filter(price__gte=float(filters['price_min']))
+        except ValueError:
+            pass
+    if filters['price_max']:
+        try:
+            properties = properties.filter(price__lte=float(filters['price_max']))
+        except ValueError:
+            pass
+
+    sort_by = request.GET.get('sort', 'id').strip()
+    sort_dir = request.GET.get('dir', 'desc').strip()
+    allowed_sorts = {
+        'id': 'id',
+        'property_name': 'property_name',
+        'project_name': 'project_name',
+        'area': 'area',
+        'location': 'location',
+        'price': 'price',
+        'created_at': 'created_at',
+        'is_active': 'is_active',
+        'review_status': 'review_status',
+    }
+    order_field = allowed_sorts.get(sort_by, 'id')
+    if sort_dir == 'asc':
+        properties = properties.order_by(order_field)
+    else:
+        properties = properties.order_by(f'-{order_field}')
+
     return render(request, 'dashboard.html', {
         'properties': properties,
+        'filters': filters,
+        'sort_by': sort_by,
+        'sort_dir': sort_dir,
+        'areas': get_all_areas(),
+        'bhk_options': ['1', '1.5', '2', '2.5', '3', '4'],
+        'all_owners': Owner.objects.all().order_by('-id'),
         'property_count': Property.objects.count(),
         'media_property_count': Property.objects.filter(media__isnull=False).distinct().count(),
         'customer_count': Customer.objects.count(),
@@ -579,35 +718,83 @@ def admin_dashboard(request):
     })
 
 
+@superuser_required
+@require_POST
+def toggle_property_active(request, pk):
+    prop = get_object_or_404(Property, pk=pk)
+    prop.is_active = not prop.is_active
+    prop.save(update_fields=['is_active'])
+    return JsonResponse({'status': 'success', 'is_active': prop.is_active})
+
+
+@superuser_required
+@require_POST
+def link_property_owner(request, pk):
+    prop = get_object_or_404(Property, pk=pk)
+    try:
+        data = json.loads(request.body) if request.content_type and 'application/json' in request.content_type else request.POST
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'status': 'error', 'error': 'Invalid request.'}, status=400)
+
+    owner_id = str(data.get('owner_id') or '').strip()
+    if owner_id:
+        owner = get_object_or_404(Owner, pk=owner_id)
+    else:
+        phone = (data.get('phone') or '').strip()
+        name = (data.get('name') or '').strip()
+        if not phone or not phone.isdigit():
+            return JsonResponse({'status': 'error', 'error': 'Enter a valid numeric phone number.'}, status=400)
+        owner = Owner.objects.create(
+            phone=phone,
+            name=name,
+            last_contacted=timezone.localdate(),
+        )
+    owner.properties.add(prop)
+    return JsonResponse({
+        'status': 'success',
+        'owner': {
+            'id': owner.id,
+            'name': owner.name or 'Unnamed',
+            'phone': owner.phone,
+            'wa_phone': format_whatsapp_number(owner.phone),
+        }
+    })
+
+
 def customer_queryset_from_filters(request):
-    customers = Customer.objects.all().order_by('-id')
+    customers = Customer.objects.prefetch_related('liked_properties', 'areas').all()
     filters = {
         'phone': request.GET.get('phone', '').strip(),
         'name': request.GET.get('name', '').strip(),
         'area': request.GET.get('area', '').strip(),
         'tenant_type': request.GET.get('tenant_type', '').strip(),
-        'bhk': request.GET.get('bhk', '').strip(),
+        'bhk': [b.strip() for b in request.GET.getlist('bhk') if b.strip()],
         'person_count': request.GET.get('person_count', '').strip(),
         'furnishing_type': request.GET.get('furnishing_type', '').strip(),
         'customer_detail': request.GET.get('customer_detail', '').strip(),
         'last_contact_date': request.GET.get('last_contact_date', '').strip(),
+        'created_range': request.GET.get('created_range', '').strip(),
         'q': request.GET.get('q', '').strip(),
     }
     if filters['q']:
         customers = customers.filter(
             Q(phone__icontains=filters['q']) | Q(name__icontains=filters['q']) |
-            Q(area__icontains=filters['q']) | Q(customer_detail__icontains=filters['q'])
+            Q(area__icontains=filters['q']) | Q(customer_detail__icontains=filters['q']) |
+            Q(budget__icontains=filters['q'])
         )
     if filters['phone']:
-        customers = customers.filter(phone__icontains=clean_phone_number(filters['phone']))
+        customers = customers.filter(phone__icontains=filters['phone'])
     if filters['name']:
         customers = customers.filter(name__icontains=filters['name'])
     if filters['area']:
-        customers = customers.filter(area__icontains=filters['area'])
+        customers = customers.filter(Q(area__icontains=filters['area']) | Q(areas__name__icontains=filters['area'])).distinct()
     if filters['tenant_type']:
         customers = customers.filter(tenant_type=filters['tenant_type'])
     if filters['bhk']:
-        customers = customers.filter(bhk=filters['bhk'])
+        bhk_q = Q()
+        for b_val in filters['bhk']:
+            bhk_q |= Q(bhk__icontains=b_val)
+        customers = customers.filter(bhk_q)
     if filters['person_count']:
         customers = customers.filter(person_count=safe_int(filters['person_count']))
     if filters['furnishing_type']:
@@ -618,11 +805,41 @@ def customer_queryset_from_filters(request):
         parsed_date = parse_date_value(filters['last_contact_date'])
         if parsed_date:
             customers = customers.filter(last_contact_date=parsed_date)
+    if filters['created_range']:
+        today = timezone.localdate()
+        if filters['created_range'] == 'today':
+            customers = customers.filter(created_at__date=today)
+        elif filters['created_range'] == 'week':
+            customers = customers.filter(created_at__date__gte=today - timedelta(days=7))
+        elif filters['created_range'] == 'month':
+            customers = customers.filter(created_at__date__gte=today - timedelta(days=30))
+
+    sort_by = request.GET.get('sort', 'id').strip()
+    sort_dir = request.GET.get('dir', 'desc').strip()
+    allowed_sorts = {
+        'id': 'id',
+        'name': 'name',
+        'tenant_type': 'tenant_type',
+        'source': 'source',
+        'bhk': 'bhk',
+        'budget': 'budget',
+        'furnishing_type': 'furnishing_type',
+        'area': 'area',
+        'person_count': 'person_count',
+        'last_contact_date': 'last_contact_date',
+        'updated_at': 'updated_at',
+        'is_active': 'is_active',
+    }
+    order_field = allowed_sorts.get(sort_by, 'id')
+    if sort_dir == 'asc':
+        customers = customers.order_by(order_field)
+    else:
+        customers = customers.order_by(f'-{order_field}')
     return customers, filters
 
 
 def owner_queryset_from_filters(request):
-    owners = Owner.objects.prefetch_related('properties').all().order_by('-id')
+    owners = Owner.objects.prefetch_related('properties').all()
     filters = {
         'phone': request.GET.get('phone', '').strip(),
         'name': request.GET.get('name', '').strip(),
@@ -635,10 +852,11 @@ def owner_queryset_from_filters(request):
     if filters['q']:
         owners = owners.filter(
             Q(phone__icontains=filters['q']) | Q(name__icontains=filters['q']) |
+            Q(address__icontains=filters['q']) | Q(project_name__icontains=filters['q']) |
             Q(location_link__icontains=filters['q']) | Q(properties__property_name__icontains=filters['q'])
         ).distinct()
     if filters['phone']:
-        owners = owners.filter(phone__icontains=clean_phone_number(filters['phone']))
+        owners = owners.filter(phone__icontains=filters['phone'])
     if filters['name']:
         owners = owners.filter(name__icontains=filters['name'])
     if filters['location_link']:
@@ -651,16 +869,35 @@ def owner_queryset_from_filters(request):
             owners = owners.filter(last_contacted=parsed_date)
     if filters['property']:
         owners = owners.filter(properties__id=filters['property'])
+
+    sort_by = request.GET.get('sort', 'id').strip()
+    sort_dir = request.GET.get('dir', 'desc').strip()
+    allowed_sorts = {
+        'id': 'id',
+        'name': 'name',
+        'address': 'address',
+        'project_name': 'project_name',
+        'last_contacted': 'last_contacted',
+        'is_active': 'is_active',
+    }
+    order_field = allowed_sorts.get(sort_by, 'id')
+    if sort_dir == 'asc':
+        owners = owners.order_by(order_field)
+    else:
+        owners = owners.order_by(f'-{order_field}')
     return owners, filters
 
 
 @superuser_required
 def customer_dashboard(request):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if request.method == 'POST':
         action = request.POST.get('action', 'save')
         if action == 'delete_selected':
             ids = request.POST.getlist('selected_ids')
             Customer.objects.filter(id__in=ids).delete()
+            if is_ajax:
+                return JsonResponse({'status': 'success', 'deleted_ids': ids})
             messages.success(request, f'Deleted {len(ids)} customer(s).')
             return redirect('customer_dashboard')
         if action == 'import_csv':
@@ -676,20 +913,23 @@ def customer_dashboard(request):
                     return redirect(request.path)
                 imported = 0
                 for row in rows:
-                    phone = clean_phone_number(row.get('number') or row.get('phone'))
-                    if len(phone) != 10:
+                    phone = (row.get('number') or row.get('phone') or '').strip()
+                    if not phone:
                         continue
                     crm_customer = Customer.objects.filter(phone=phone, user__isnull=True).first()
                     defaults = {
-                            'name': (row.get('name') or '').strip(),
-                            'area': (row.get('area') or row.get('areas') or '').strip(),
-                            'tenant_type': (row.get('tenant_type') or '').strip(),
-                            'bhk': (row.get('bhk') or '').upper().replace(' ', '') if (row.get('bhk') or '').lower() == '1room' else (row.get('bhk') or '').strip(),
-                            'person_count': safe_int(row.get('person_count')),
-                            'furnishing_type': (row.get('furnishing_type') or '').strip(),
-                            'customer_detail': (row.get('customer_detail') or row.get('customer') or '').strip(),
-                            'last_contact_date': parse_date_value(row.get('last_contact_date')),
-                        }
+                        'name': (row.get('name') or '').strip(),
+                        'area': (row.get('area') or row.get('areas') or '').strip(),
+                        'tenant_type': (row.get('tenant_type') or '').strip(),
+                        'bhk': (row.get('bhk') or '').upper().replace(' ', '') if (row.get('bhk') or '').lower() == '1room' else (row.get('bhk') or '').strip(),
+                        'budget': (row.get('budget') or '').strip(),
+                        'person_count': safe_int(row.get('person_count')),
+                        'furnishing_type': (row.get('furnishing_type') or '').strip(),
+                        'customer_detail': (row.get('customer_detail') or row.get('customer') or '').strip(),
+                        'possession_date': parse_date_value(row.get('possession_date')),
+                        'source': (row.get('source') or '').strip(),
+                        'last_contact_date': parse_date_value(row.get('last_contact_date')) or timezone.localdate(),
+                    }
                     if crm_customer:
                         for field, value in defaults.items():
                             setattr(crm_customer, field, value)
@@ -700,89 +940,140 @@ def customer_dashboard(request):
                 messages.success(request, f'Imported {imported} customer(s) from CSV.')
             return redirect('customer_dashboard')
 
-        phone = clean_phone_number(request.POST.get('phone'))
-        if len(phone) != 10:
-            messages.error(request, 'Please enter a valid 10-digit mobile number.')
+        phone = (request.POST.get('phone') or '').strip()
+        if not phone or len(phone) > 20:
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'error': 'Please enter a valid phone number.'}, status=400)
+            messages.error(request, 'Please enter a valid phone number.')
             return redirect('customer_dashboard')
 
         customer_id = request.POST.get('customer_id')
+        raw_area_names = [a.strip() for a in request.POST.getlist('area_names') if a.strip()]
+        if not raw_area_names:
+            raw_area_names = [a.strip() for a in (request.POST.get('area') or '').split(',') if a.strip()]
+        area_objs = []
+        clean_area_names = []
+        seen_lower = set()
+        for single_area in raw_area_names:
+            if len(single_area) <= 100 and single_area.lower() not in seen_lower:
+                seen_lower.add(single_area.lower())
+                area_obj = Area.objects.filter(name__iexact=single_area).first()
+                if not area_obj:
+                    area_obj = Area.objects.create(name=single_area)
+                area_objs.append(area_obj)
+                clean_area_names.append(area_obj.name)
+        area_val = ', '.join(clean_area_names)
+
+        last_contact = parse_date_value(request.POST.get('last_contact_date'))
+        if not customer_id and last_contact is None:
+            last_contact = timezone.localdate()
+
         data = {
             'phone': phone,
             'name': (request.POST.get('name') or '').strip(),
-            'area': (request.POST.get('area') or '').strip(),
+            'area': area_val,
             'tenant_type': (request.POST.get('tenant_type') or '').strip(),
-            'bhk': (request.POST.get('bhk') or '').strip(),
+            'bhk': ', '.join(b.strip() for b in request.POST.getlist('bhk') if b.strip()),
+            'budget': (request.POST.get('budget') or '').strip(),
             'person_count': safe_int(request.POST.get('person_count')),
             'furnishing_type': (request.POST.get('furnishing_type') or '').strip(),
             'customer_detail': (request.POST.get('customer_detail') or '').strip(),
-            'last_contact_date': parse_date_value(request.POST.get('last_contact_date')),
+            'possession_date': parse_date_value(request.POST.get('possession_date')),
+            'source': (request.POST.get('source') or '').strip(),
+            'last_contact_date': last_contact,
         }
         if customer_id:
-            Customer.objects.filter(id=customer_id).update(**data)
-            messages.success(request, 'Customer updated successfully.')
+            customer = get_object_or_404(Customer, id=customer_id)
+            for key, value in data.items():
+                setattr(customer, key, value)
+            customer.save()
+            msg = 'Customer updated successfully.'
         else:
-            Customer.objects.create(**data)
-            messages.success(request, 'Customer added successfully.')
+            customer = Customer.objects.create(**data)
+            msg = 'Customer added successfully.'
+        customer.areas.set(area_objs)
+        liked_ids = [pid for pid in request.POST.getlist('liked_properties') if str(pid).isdigit()]
+        customer.liked_properties.set(liked_ids)
+        if is_ajax:
+            return JsonResponse({'status': 'success', 'message': msg, 'customer_id': customer.id})
+        messages.success(request, msg)
         return redirect('customer_dashboard')
 
     customers, filters = customer_queryset_from_filters(request)
-    edit_customer = Customer.objects.filter(id=request.GET.get('edit')).first() if request.GET.get('edit') else None
+    edit_customer = Customer.objects.prefetch_related('liked_properties', 'areas').filter(id=request.GET.get('edit')).first() if request.GET.get('edit') else None
+    selected_areas_list = edit_customer.get_area_names() if edit_customer else []
+    selected_liked_ids = list(edit_customer.liked_properties.values_list('id', flat=True)) if edit_customer else []
+    selected_bhk_list = [b.strip() for b in edit_customer.bhk.split(',') if b.strip()] if (edit_customer and edit_customer.bhk) else []
     per_page = get_per_page(request)
     page_obj = Paginator(customers, per_page).get_page(request.GET.get('page'))
+    active_properties = Property.objects.filter(is_active=True, review_status='APPROVED').order_by('-id')
     return render(request, 'customers.html', {
-        'page_obj': page_obj, 'filters': filters, 'per_page': per_page, 'edit_customer': edit_customer,
-        'tenant_types': Customer.TENANT_TYPES, 'bhk_choices': Customer.BHK_CHOICES, 'furnishing_choices': Customer.FURNISHING,
+        'page_obj': page_obj,
+        'filters': filters,
+        'per_page': per_page,
+        'edit_customer': edit_customer,
+        'selected_liked_ids': selected_liked_ids,
+        'selected_areas_list': selected_areas_list,
+        'selected_bhk_list': selected_bhk_list,
+        'active_properties': active_properties,
+        'areas': get_all_areas(),
+        'today_str': timezone.localdate().strftime('%Y-%m-%d'),
+        'sort_by': request.GET.get('sort', 'id'),
+        'sort_dir': request.GET.get('dir', 'desc'),
+        'tenant_types': Customer.TENANT_TYPES,
+        'bhk_choices': Customer.BHK_CHOICES,
+        'furnishing_choices': Customer.FURNISHING,
+        'source_choices': Customer.SOURCE_CHOICES,
     })
 
 
 @superuser_required
+@require_POST
+def toggle_customer_active(request, pk):
+    customer = get_object_or_404(Customer, pk=pk)
+    customer.is_active = not customer.is_active
+    customer.save(update_fields=['is_active'])
+    return JsonResponse({'status': 'success', 'is_active': customer.is_active})
+
+
+@superuser_required
+@require_POST
+def update_customer_liked_properties(request, pk):
+    customer = get_object_or_404(Customer, pk=pk)
+    try:
+        data = json.loads(request.body)
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'status': 'error', 'error': 'Invalid JSON.'}, status=400)
+    action = data.get('action')
+    prop_id = data.get('property_id')
+    prop = get_object_or_404(Property, pk=prop_id)
+    if action == 'remove':
+        customer.liked_properties.remove(prop)
+    else:
+        customer.liked_properties.add(prop)
+    liked = [{'id': p.id, 'title': p.property_name, 'price': str(int(p.price))} for p in customer.liked_properties.all()]
+    return JsonResponse({'status': 'success', 'liked_properties': liked})
+
+
+@superuser_required
 def owner_dashboard(request):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if request.method == 'POST':
         action = request.POST.get('action', 'save')
         if action == 'delete_selected':
             ids = request.POST.getlist('selected_ids')
             Owner.objects.filter(id__in=ids).delete()
+            if is_ajax:
+                return JsonResponse({'status': 'success', 'deleted_ids': ids})
             messages.success(request, f'Deleted {len(ids)} owner(s).')
             return redirect('owner_dashboard')
-        if action == 'import_csv':
-            csv_file = request.FILES.get('csv_file')
-            if csv_file:
-                try:
-                    content = csv_file.read(5 * 1024 * 1024 + 1)
-                    if len(content) > 5 * 1024 * 1024:
-                        raise ValueError('CSV must be smaller than 5 MB.')
-                    rows = list(csv.DictReader(io.StringIO(content.decode('utf-8-sig'))))
-                except (ValueError, UnicodeDecodeError, csv.Error) as exc:
-                    messages.error(request, f'Could not read CSV: {exc}')
-                    return redirect(request.path)
-                imported = 0
-                for row in rows:
-                    phone = clean_phone_number(row.get('number') or row.get('phone'))
-                    if len(phone) != 10:
-                        continue
-                    owner = Owner.objects.filter(phone=phone, user__isnull=True).first()
-                    defaults = {
-                            'name': (row.get('name') or '').strip(),
-                            'location_link': (row.get('location_link') or '').strip(),
-                            'bhk_type': (row.get('bhk_type') or '').strip(),
-                            'last_contacted': parse_date_value(row.get('last_contacted')),
-                        }
-                    if owner:
-                        for field, value in defaults.items():
-                            setattr(owner, field, value)
-                        owner.save()
-                    else:
-                        owner = Owner.objects.create(phone=phone, **defaults)
-                    property_names = [p.strip() for p in (row.get('properties') or '').split('|') if p.strip()]
-                    if property_names:
-                        owner.properties.set(Property.objects.filter(property_name__in=property_names))
-                    imported += 1
-                messages.success(request, f'Imported {imported} owner(s) from CSV.')
-            return redirect('owner_dashboard')
 
-        phone = clean_phone_number(request.POST.get('phone'))
-        if len(phone) != 10:
-            messages.error(request, 'Please enter a valid 10-digit mobile number.')
+        phone = (request.POST.get('phone') or '').strip()
+        if not phone or not phone.isdigit() or len(phone) > 20:
+            err = 'Please enter a valid numeric mobile number (digits only).'
+            if is_ajax:
+                return JsonResponse({'status': 'error', 'error': err}, status=400)
+            messages.error(request, err)
             return redirect('owner_dashboard')
 
         owner_id = request.POST.get('owner_id')
@@ -792,34 +1083,52 @@ def owner_dashboard(request):
         if linked_user_id:
             linked_user = User.objects.filter(pk=int(linked_user_id), is_superuser=False, is_active=True).first() if linked_user_id.isdigit() else None
             if not linked_user:
-                messages.error(request, 'Select an active customer/owner account to link.')
+                err = 'Select an active customer/owner account to link.'
+                if is_ajax:
+                    return JsonResponse({'status': 'error', 'error': err}, status=400)
+                messages.error(request, err)
                 return redirect('owner_dashboard')
             conflicting = Owner.objects.filter(user=linked_user)
             if owner_id:
                 conflicting = conflicting.exclude(pk=owner_id)
             if conflicting.exists():
-                messages.error(request, 'That account already has an Owner profile. Edit that profile instead.')
+                err = 'That account already has an Owner profile. Edit that profile instead.'
+                if is_ajax:
+                    return JsonResponse({'status': 'error', 'error': err}, status=400)
+                messages.error(request, err)
                 return redirect('owner_dashboard')
+
+        last_contacted = parse_date_value(request.POST.get('last_contacted'))
+        if not owner_id and last_contacted is None:
+            last_contacted = timezone.localdate()
+
         data = {
             'phone': phone,
             'name': (request.POST.get('name') or '').strip(),
+            'address': (request.POST.get('address') or '').strip(),
+            'project_name': (request.POST.get('project_name') or '').strip(),
             'location_link': (request.POST.get('location_link') or '').strip(),
             'bhk_type': (request.POST.get('bhk_type') or '').strip(),
-            'last_contacted': parse_date_value(request.POST.get('last_contacted')),
+            'description': (request.POST.get('description') or '').strip(),
+            'last_contacted': last_contacted,
         }
         if owner_id:
             owner = get_object_or_404(Owner, id=owner_id)
             for key, value in data.items():
                 setattr(owner, key, value)
             owner.save()
-            messages.success(request, 'Owner updated successfully.')
+            msg = 'Owner updated successfully.'
         else:
             owner = Owner.objects.create(**data)
-            messages.success(request, 'Owner added successfully.')
+            msg = 'Owner added successfully.'
         # Link only after all validation has succeeded.
         owner.user = linked_user
         owner.save(update_fields=['user'])
-        owner.properties.set(request.POST.getlist('properties'))
+        prop_ids = [pid for pid in request.POST.getlist('properties') if str(pid).isdigit()]
+        owner.properties.set(prop_ids)
+        if is_ajax:
+            return JsonResponse({'status': 'success', 'message': msg, 'owner_id': owner.id})
+        messages.success(request, msg)
         return redirect('owner_dashboard')
 
     owners, filters = owner_queryset_from_filters(request)
@@ -828,36 +1137,72 @@ def owner_dashboard(request):
     per_page = get_per_page(request)
     page_obj = Paginator(owners, per_page).get_page(request.GET.get('page'))
     return render(request, 'owners.html', {
-        'page_obj': page_obj, 'filters': filters, 'per_page': per_page, 'edit_owner': edit_owner,
-        'properties': Property.objects.all().order_by('property_name'),
-        'selected_property_ids': selected_property_ids, 'bhk_choices': Owner.BHK_CHOICES,
+        'page_obj': page_obj,
+        'filters': filters,
+        'per_page': per_page,
+        'edit_owner': edit_owner,
+        'today_str': timezone.localdate().strftime('%Y-%m-%d'),
+        'sort_by': request.GET.get('sort', 'id'),
+        'sort_dir': request.GET.get('dir', 'desc'),
+        'properties': Property.objects.all().order_by('-id'),
+        'selected_property_ids': selected_property_ids,
+        'bhk_choices': Owner.BHK_CHOICES,
         'linked_accounts': User.objects.filter(is_superuser=False, is_active=True).order_by('username'),
     })
 
 
 @superuser_required
 @require_POST
+def toggle_owner_active(request, pk):
+    owner = get_object_or_404(Owner, pk=pk)
+    owner.is_active = not owner.is_active
+    owner.save(update_fields=['is_active'])
+    return JsonResponse({'status': 'success', 'is_active': owner.is_active})
+
+
+@superuser_required
+@require_POST
+def update_owner_properties(request, pk):
+    owner = get_object_or_404(Owner, pk=pk)
+    try:
+        data = json.loads(request.body)
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'status': 'error', 'error': 'Invalid JSON.'}, status=400)
+    action = data.get('action')
+    prop = get_object_or_404(Property, pk=data.get('property_id'))
+    if action == 'remove':
+        owner.properties.remove(prop)
+    else:
+        owner.properties.add(prop)
+    props = [{'id': p.id, 'title': p.property_name, 'area': p.area} for p in owner.properties.all()]
+    return JsonResponse({'status': 'success', 'properties': props})
+
+
+@superuser_required
+@require_POST
 def delete_customer(request, pk):
-    if request.method == 'POST':
-        get_object_or_404(Customer, pk=pk).delete()
+    get_object_or_404(Customer, pk=pk).delete()
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'status': 'success'})
     return redirect('customer_dashboard')
 
 
 @superuser_required
 @require_POST
 def delete_owner(request, pk):
-    if request.method == 'POST':
-        get_object_or_404(Owner, pk=pk).delete()
+    get_object_or_404(Owner, pk=pk).delete()
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'status': 'success'})
     return redirect('owner_dashboard')
 
 
 @superuser_required
 def customer_demo_csv(request):
     rows = [
-        ['number', 'name', 'area', 'tenant_type', 'bhk', 'person_count', 'furnishing_type', 'customer_detail', 'last_contact_date'],
-        ['9876543210', 'Amit Shah', 'Andheri West', 'FAMILY', '2', '4', 'SEMI', 'Needs parking and lift near metro.', '2026-06-20'],
-        ['9123456780', 'Priya Nair', 'Powai', 'BACHELOR_GIRLS', '1', '2', 'FULL', 'Prefers furnished flat with wifi.', '2026-06-22'],
-        ['9988776655', 'Rahul Mehta', 'Bandra', 'BACHELOR_BOYS', '1ROOM', '1', 'UNFURNISHED', 'Looking for budget room close to office.', '2026-06-25'],
+        ['number', 'name', 'area', 'tenant_type', 'bhk', 'budget', 'person_count', 'furnishing_type', 'customer_detail', 'source', 'last_contact_date'],
+        ['9876543210', 'Amit Shah', 'Andheri West', 'FAMILY', '2', '20-25 k', '4', 'SEMI', 'Needs parking and lift near metro.', 'INSTA', '2026-06-20'],
+        ['+919123456780', 'Priya Nair', 'Powai', 'BACHELOR_GIRLS', '1.5', '15-20 k', '2', 'FULL', 'Prefers furnished flat with wifi.', '99ACRES', '2026-06-22'],
+        ['9988776655', 'Rahul Mehta', 'Bandra', 'BACHELOR_BOYS', '1ROOM', '8-12 k', '1', 'UNFURNISHED', 'Looking for budget room close to office.', 'FACEBOOK', '2026-06-25'],
     ]
     return csv_response('customer_demo.csv', rows)
 
@@ -876,18 +1221,18 @@ def owner_demo_csv(request):
 @superuser_required
 def export_customers_csv(request):
     customers, _ = customer_queryset_from_filters(request)
-    rows = [['number', 'name', 'area', 'tenant_type', 'bhk', 'person_count', 'furnishing_type', 'customer_detail', 'last_contact_date']]
+    rows = [['number', 'name', 'area', 'tenant_type', 'bhk', 'budget', 'person_count', 'furnishing_type', 'customer_detail', 'source', 'last_contact_date']]
     for c in customers:
-        rows.append([c.phone, c.name, c.area, c.tenant_type, c.bhk, c.person_count, c.furnishing_type, c.customer_detail, c.last_contact_date or ''])
+        rows.append([c.phone, c.name, c.area, c.tenant_type, c.bhk, c.budget, c.person_count, c.furnishing_type, c.customer_detail, c.source, c.last_contact_date or ''])
     return csv_response('customers_export.csv', rows)
 
 
 @superuser_required
 def export_owners_csv(request):
     owners, _ = owner_queryset_from_filters(request)
-    rows = [['number', 'name', 'location_link', 'bhk_type', 'last_contacted', 'properties']]
+    rows = [['number', 'name', 'address', 'project_name', 'location_link', 'description', 'last_contacted', 'properties']]
     for o in owners:
-        rows.append([o.phone, o.name, o.location_link, o.bhk_type, o.last_contacted or '', '|'.join(o.properties.values_list('property_name', flat=True))])
+        rows.append([o.phone, o.name, o.address, o.project_name, o.location_link, o.description, o.last_contacted or '', '|'.join(o.properties.values_list('property_name', flat=True))])
     return csv_response('owners_export.csv', rows)
 
 
@@ -898,14 +1243,13 @@ def csv_response(filename, rows):
     return response
 
 
-
-
 # Shared form for admin and owner. The same template, field names, and save service
 # are used by both roles so new UI fields cannot drift between portals.
 @superuser_required
 def admin_add_property(request):
     return render(request, 'owner_add_property.html', {
         'admin_mode': True, 'edit_property': None, 'tenant_combo': 'ALL',
+        'areas': get_all_areas(),
         'building_choices': Property.BUILDING_TYPE_CHOICES,
         'furnishing_choices': Property.PROPERTY_TYPE_CHOICES,
         'parking_choices': Property.PARKING_CHOICES,
@@ -918,10 +1262,12 @@ def admin_edit_property(request, pk):
     return render(request, 'owner_add_property.html', {
         'admin_mode': True, 'edit_property': prop,
         'tenant_combo': tenant_combo_from_property(prop),
+        'areas': get_all_areas(),
         'building_choices': Property.BUILDING_TYPE_CHOICES,
         'furnishing_choices': Property.PROPERTY_TYPE_CHOICES,
         'parking_choices': Property.PARKING_CHOICES,
     })
+
 
 @superuser_required
 @require_POST
@@ -929,7 +1275,7 @@ def save_property(request):
     property_id = request.POST.get('property_id')
     existing = get_object_or_404(Property, pk=property_id) if property_id else None
     try:
-        prop = save_listing(request.POST, request.FILES.getlist('files'), existing=existing)
+        prop = save_listing(request.POST, request.FILES.getlist('files'), existing=existing, favorite_photo=request.FILES.get('favorite_photo'))
     except (PropertyInputError, ValidationError) as exc:
         return JsonResponse({'status': 'error', 'error': str(exc)}, status=400)
     return JsonResponse({'status': 'success', 'property_id': prop.id})
@@ -938,7 +1284,6 @@ def save_property(request):
 @superuser_required
 @require_POST
 def review_property(request, pk):
-    from django.utils import timezone
     prop = get_object_or_404(Property, pk=pk)
     action = request.POST.get('action')
     if action not in ('APPROVED', 'REJECTED', 'PENDING'):
@@ -947,6 +1292,8 @@ def review_property(request, pk):
     prop.reviewed_at = timezone.now() if action != 'PENDING' else None
     prop.reviewed_by = request.user if action != 'PENDING' else None
     prop.save(update_fields=['review_status', 'reviewed_at', 'reviewed_by'])
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'status': 'success', 'review_status': prop.review_status, 'display': prop.get_review_status_display()})
     messages.success(request, f'{prop.property_name}: {prop.get_review_status_display()}')
     return redirect('admin_dashboard')
 
@@ -954,11 +1301,12 @@ def review_property(request, pk):
 @superuser_required
 @require_POST
 def delete_property(request, pk):
-    if request.method == 'POST':
-        property_obj = get_object_or_404(Property, pk=pk)
-        if property_obj.reel_video:
-            property_obj.reel_video.delete(save=False)
-        property_obj.delete()
+    property_obj = get_object_or_404(Property, pk=pk)
+    if property_obj.reel_video:
+        property_obj.reel_video.delete(save=False)
+    property_obj.delete()
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'status': 'success'})
     return redirect('admin_dashboard')
 
 
@@ -968,9 +1316,11 @@ def get_property(request, pk):
         property_obj = Property.objects.prefetch_related('media').get(pk=pk)
         media_data = [{"id": m.id, "url": m.file.url, "type": m.media_type, "is_poster": m.is_poster} for m in property_obj.media.all()]
         return JsonResponse({
-            "id": property_obj.id, "property_name": property_obj.property_name, "area": property_obj.area,
+            "id": property_obj.id, "property_name": property_obj.property_name,
+            "project_name": property_obj.project_name, "area": property_obj.area,
             "location": property_obj.location, "price": str(property_obj.price), "deposit": str(property_obj.deposit),
-            "brokerage": property_obj.brokerage, "type": property_obj.type, "building_type": property_obj.building_type,
+            "brokerage": property_obj.brokerage, "available_from": property_obj.available_from.isoformat() if property_obj.available_from else "",
+            "type": property_obj.type, "building_type": property_obj.building_type,
             "description": property_obj.description, "suitable_for_family": property_obj.suitable_for_family,
             "suitable_for_bachelors_boys": property_obj.suitable_for_bachelors_boys,
             "suitable_for_bachelors_girls": property_obj.suitable_for_bachelors_girls,
@@ -980,7 +1330,7 @@ def get_property(request, pk):
             "geyser_count": property_obj.geyser_count, "ac_count": property_obj.ac_count, "bed_count": property_obj.bed_count,
             "has_modular_kitchen": property_obj.has_modular_kitchen, "has_fridge": property_obj.has_fridge,
             "has_tv": property_obj.has_tv, "has_washing_machine": property_obj.has_washing_machine,
-            "has_wifi": property_obj.has_wifi, "media": media_data
+            "has_wifi": property_obj.has_wifi, "has_gas_line": property_obj.has_gas_line, "media": media_data
         })
     except Property.DoesNotExist:
         return JsonResponse({"error": "Listing details not found"}, status=404)

@@ -1,17 +1,18 @@
 """Shared, validated property writes for the owner and admin experiences."""
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.db import transaction
 
-from .models import Property, PropertyMedia
+from .models import Area, Property, PropertyMedia
 
 
 BOOLEAN_FIELDS = (
     'suitable_for_family', 'suitable_for_bachelors_boys', 'suitable_for_bachelors_girls',
     'has_lift', 'has_modular_kitchen', 'has_fridge', 'has_tv',
-    'has_washing_machine', 'has_wifi',
+    'has_washing_machine', 'has_wifi', 'has_gas_line',
 )
 COUNT_FIELDS = ('ac_count', 'bed_count', 'sofa_count', 'wardrobe_count', 'geyser_count')
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'}
@@ -31,6 +32,25 @@ def _required(data, field, label, max_length):
     if len(value) > max_length:
         raise PropertyInputError(f'{label} is too long (maximum {max_length} characters).')
     return value
+
+
+def _optional(data, field, label, max_length):
+    value = (data.get(field) or '').strip()
+    if len(value) > max_length:
+        raise PropertyInputError(f'{label} is too long (maximum {max_length} characters).')
+    return value
+
+
+def _optional_date(data, field, label):
+    value = (data.get(field) or '').strip()
+    if not value:
+        return None
+    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y'):
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            pass
+    raise PropertyInputError(f'Enter a valid date for {label.lower()}.')
 
 
 def _money(data, field, label, must_be_positive=False):
@@ -76,12 +96,14 @@ def validate_map_link(value):
 def validate_property_data(data, *, is_owner=False, existing=None):
     result = {
         'property_name': _required(data, 'property_name', 'Property title', 255),
+        'project_name': _optional(data, 'project_name', 'Project name', 255),
         'area': _required(data, 'area', 'Locality / area', 100),
         'location': _required(data, 'location', 'Full address', 255),
         'location_link': validate_map_link(data.get('location_link', '')),
         'price': _money(data, 'price', 'Monthly rent', must_be_positive=True),
         'deposit': _money(data, 'deposit', 'Security deposit'),
         'brokerage': _required(data, 'brokerage', 'Brokerage', 50),
+        'available_from': _optional_date(data, 'available_from', 'Available from'),
         'description': _required(data, 'description', 'Property description', 10000),
     }
     for field, choices, default in (
@@ -151,10 +173,25 @@ def validate_media(files, existing_count=0):
 
 
 @transaction.atomic
-def save_listing(data, files, *, existing=None, user=None, owner_profile=None, is_owner=False):
+def validate_favorite_photo(photo):
+    if photo is None:
+        return None
+    ext = Path(photo.name).suffix.lower()
+    content_type = (getattr(photo, 'content_type', '') or '').lower()
+    if ext not in IMAGE_EXTENSIONS or not content_type.startswith('image/'):
+        raise PropertyInputError('Favorite Photo must be a valid JPG, PNG, WebP, GIF, or AVIF image.')
+    if photo.size > MAX_FILE_BYTES:
+        raise PropertyInputError('Favorite Photo exceeds the 30 MB file limit.')
+    if photo.size == 0:
+        raise PropertyInputError('Empty Favorite Photo cannot be uploaded.')
+    return photo
+
+
+def save_listing(data, files, *, existing=None, user=None, owner_profile=None, is_owner=False, favorite_photo=None):
     """Validate before writing, then save metadata and media in one DB transaction."""
     updates = validate_property_data(data, is_owner=is_owner, existing=existing)
     media = list(validate_media(files, existing.media.count() if existing else 0))
+    fav_photo = validate_favorite_photo(favorite_photo)
     if existing is None:
         prop = Property(**updates)
         if is_owner:
@@ -172,10 +209,28 @@ def save_listing(data, files, *, existing=None, user=None, owner_profile=None, i
         prop.reviewed_by = None
     elif existing is None:
         prop.review_status = 'APPROVED'
-    prop.full_clean(exclude=['posted_by', 'reel_video', 'reel_pid'])
+    if data.get('remove_favorite_photo') == '1' and fav_photo is None:
+        if prop.favorite_photo:
+            prop.favorite_photo.delete(save=False)
+        prop.favorite_photo = None
+    elif fav_photo is not None:
+        if prop.favorite_photo:
+            prop.favorite_photo.delete(save=False)
+        prop.favorite_photo = fav_photo
+    prop.full_clean(exclude=['posted_by', 'reel_video', 'reel_pid', 'favorite_photo'])
     prop.save()
+    if prop.area:
+        Area.objects.get_or_create(name=prop.area)
     if is_owner and owner_profile is not None:
         owner_profile.properties.add(prop)
+    poster_media_id = str(data.get('poster_media_id', '')).strip()
+    if poster_media_id.isdigit() and existing is not None:
+        target_media = prop.media.filter(pk=int(poster_media_id)).first()
+        if target_media:
+            PropertyMedia.objects.filter(property=prop, is_poster=True).exclude(pk=target_media.pk).update(is_poster=False)
+            if not target_media.is_poster:
+                target_media.is_poster = True
+                target_media.save(update_fields=['is_poster'])
     poster_index = str(data.get('poster_index', ''))
     # Changing the cover should not remove an existing cover until new media has been accepted.
     if media:

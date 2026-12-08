@@ -6,6 +6,194 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Customers | Admin Panel</title>
     <script src="https://cdn.jsdelivr.net/npm/tailwindcss-cdn@3.4.10/tailwindcss.js"></script>
+<script>
+const knownAreas = [{% for a in areas %}"{{ a|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}];
+let selectedAreas = [{% for a in selected_areas_list %}"{{ a|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}];
+let areaActiveIdx = -1;
+
+function renderAreaTokens() {
+    const list = document.getElementById('area-tokens-list');
+    if (!list) return;
+    list.innerHTML = selectedAreas.map((area, idx) => `
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold">
+            <input type="hidden" name="area_names" value="${area.replace(/"/g, '&quot;')}">
+            <span>${area}</span>
+            <button type="button" onclick="removeAreaToken(${idx})" class="text-rose-500 hover:text-rose-700 font-black leading-none" aria-label="Remove ${area}">×</button>
+        </span>
+    `).join('');
+}
+
+function removeAreaToken(idx) {
+    selectedAreas.splice(idx, 1);
+    renderAreaTokens();
+}
+
+function addAreaToken(areaName) {
+    const clean = (areaName || '').trim();
+    if (!clean) return;
+    if (!selectedAreas.some(a => a.toLowerCase() === clean.toLowerCase())) {
+        selectedAreas.push(clean);
+        renderAreaTokens();
+    }
+    const inp = document.getElementById('cust-area-input');
+    inp.value = '';
+    areaActiveIdx = -1;
+    document.getElementById('area-suggest-box').classList.add('hidden');
+    inp.focus();
+}
+
+let areaDebounceTimer = null;
+let areaFetchSeq = 0;
+
+function renderAreaSuggestions(matches, rawTyped) {
+    const box = document.getElementById('area-suggest-box');
+    const token = (rawTyped || '').trim().toLowerCase();
+    const filtered = matches.filter(a => !selectedAreas.some(s => s.toLowerCase() === a.toLowerCase()));
+    let items = filtered.slice(0, 12).map((a, i) => `<button type="button" data-area-opt="${i}" class="area-suggest-item w-full text-left px-3 py-2 hover:bg-indigo-50 font-semibold text-slate-700">${a}</button>`);
+    if (token && !matches.some(a => a.toLowerCase() === token) && !knownAreas.some(a => a.toLowerCase() === token)) {
+        const safeRaw = rawTyped.trim().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        items.push(`<button type="button" data-add-area="1" class="area-suggest-item w-full text-left px-3 py-2 bg-indigo-50 hover:bg-indigo-100 font-bold text-indigo-700"><i class="fa-solid fa-plus mr-1"></i>Add "${safeRaw}"</button>`);
+    }
+    areaActiveIdx = -1;
+    if (!items.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.innerHTML = items.join('');
+    box.querySelectorAll('[data-area-opt]').forEach((btn, idx) => {
+        btn.addEventListener('click', () => addAreaToken(filtered[idx]));
+    });
+    const addBtn = box.querySelector('[data-add-area="1"]');
+    if (addBtn) {
+        addBtn.addEventListener('click', () => addAndPickArea(rawTyped.trim()));
+    }
+    box.classList.remove('hidden');
+}
+
+function handleAreaSuggest(val) {
+    const raw = val || '';
+    const token = raw.trim().toLowerCase();
+    const localMatches = token ? knownAreas.filter(a => a.toLowerCase().includes(token)) : knownAreas.slice(0, 12);
+    renderAreaSuggestions(localMatches, raw);
+
+    clearTimeout(areaDebounceTimer);
+    const seq = ++areaFetchSeq;
+    areaDebounceTimer = setTimeout(async () => {
+        try {
+            const res = await fetch(`/admn/api/areas/search/?q=${encodeURIComponent(raw.trim())}`, { credentials: 'same-origin' });
+            if (!res.ok || seq !== areaFetchSeq) return;
+            const data = await res.json();
+            const remoteNames = (data.results || []).map(r => r.name);
+            remoteNames.forEach(n => { if (!knownAreas.some(k => k.toLowerCase() === n.toLowerCase())) knownAreas.push(n); });
+            renderAreaSuggestions(remoteNames, raw);
+        } catch (err) {}
+    }, 220);
+}
+
+function handleAreaKeydown(e) {
+    const box = document.getElementById('area-suggest-box');
+    const items = box ? Array.from(box.querySelectorAll('.area-suggest-item')) : [];
+    if (e.key === 'Backspace' && !e.target.value && selectedAreas.length) {
+        selectedAreas.pop();
+        renderAreaTokens();
+        return;
+    }
+    if (box.classList.contains('hidden') || !items.length) return;
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        areaActiveIdx = (areaActiveIdx + 1) % items.length;
+    } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        areaActiveIdx = (areaActiveIdx - 1 + items.length) % items.length;
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const target = items[areaActiveIdx >= 0 ? areaActiveIdx : 0];
+        if (target) target.click();
+        return;
+    } else if (e.key === 'Escape') {
+        box.classList.add('hidden');
+        return;
+    } else { return; }
+    items.forEach((el, idx) => el.classList.toggle('bg-indigo-100', idx === areaActiveIdx));
+}
+
+async function addAndPickArea(areaName) {
+    const res = await fetch('{% url "add_area" %}', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ name: areaName })
+    });
+    const data = await res.json();
+    if (data.status === 'success') {
+        if (!knownAreas.includes(data.name)) knownAreas.push(data.name);
+        addAreaToken(data.name);
+        showToast('Area added!');
+    }
+}
+
+document.addEventListener('click', e => {
+    if (!e.target.closest('#area-token-box') && !e.target.closest('#area-suggest-box')) {
+        document.getElementById('area-suggest-box')?.classList.add('hidden');
+    }
+});
+
+function toggleExpandCell(btn) {
+    const target = btn.parentElement.querySelector('.js-expand-target');
+    const icon = btn.querySelector('i');
+    if (!target) return;
+    const isExpanded = btn.getAttribute('aria-expanded') === 'true';
+    target.classList.toggle('line-clamp-2', isExpanded);
+    btn.setAttribute('aria-expanded', String(!isExpanded));
+    if (icon) icon.classList.toggle('rotate-180', !isExpanded);
+}
+
+function initTablePan(shellId) {
+    const shell = document.getElementById(shellId);
+    if (!shell) return;
+    const wrap = shell.querySelector('.vh-crm-table-wrap');
+    if (!wrap || wrap.dataset.panBound === '1') return;
+    wrap.dataset.panBound = '1';
+
+    wrap.addEventListener('wheel', e => {
+        if (e.shiftKey && e.deltaY !== 0) {
+            wrap.scrollLeft += e.deltaY;
+            e.preventDefault();
+        }
+    }, { passive: false });
+
+    let isDown = false, moved = false, startX = 0, startY = 0, scrollL = 0, scrollT = 0;
+    wrap.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        if (e.target.closest('a, button, input, select, textarea, label, th')) return;
+        const sel = window.getSelection ? window.getSelection().toString() : '';
+        if (sel) return;
+        isDown = true; moved = false;
+        startX = e.clientX; startY = e.clientY;
+        scrollL = wrap.scrollLeft; scrollT = wrap.scrollTop;
+    });
+    window.addEventListener('pointerup', () => {
+        if (!isDown) return;
+        isDown = false;
+        wrap.classList.remove('is-dragging');
+    });
+    wrap.addEventListener('pointermove', e => {
+        if (!isDown || e.pointerType !== 'mouse') return;
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (!moved && Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        moved = true;
+        wrap.classList.add('is-dragging');
+        wrap.scrollLeft = scrollL - dx;
+        wrap.scrollTop = scrollT - dy;
+    });
+    wrap.addEventListener('click', e => {
+        if (moved) {
+            e.preventDefault();
+            e.stopPropagation();
+            moved = false;
+        }
+    }, true);
+}
+document.addEventListener('DOMContentLoaded', () => {
+    renderAreaTokens();
+    initTablePan('cust-table-shell');
+});
+</script>
     <script>
         if (!window.tailwind) {
             var s = document.createElement('script');
@@ -17,14 +205,81 @@
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
         body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; }
+        .crm-table th, .crm-table td { border: 1px solid #0f172a; }
     </style>
     <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+<style id="vh-crm-layout-critical">
+html,body {max-width:100%!important;overflow-x:hidden!important}
+.crm-layout {display:flex!important;width:100%!important;max-width:100%!important;min-width:0!important}
+.crm-layout>.crm-main {flex:1 1 0%!important;width:0!important;min-width:0!important;max-width:100%!important;overflow-x:hidden!important}
+.crm-main>* {min-width:0!important;max-width:100%!important;box-sizing:border-box}
+.vh-crm-table-shell {width:100%!important;max-width:100%!important;min-width:0!important;overflow:hidden!important;box-sizing:border-box}
+.vh-crm-table-wrap {display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;max-height:65vh!important;overflow-x:auto!important;overflow-y:auto!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#8795aa #e9eef5;overscroll-behavior-x:contain}
+.vh-crm-table-wrap>table {width:max-content!important;min-width:100%!important;max-width:none!important;table-layout:auto!important}
+.vh-crm-table-wrap thead th {position:sticky;top:0;z-index:4}
+@media(min-width:1024px){html.vh-sidebar-collapsed #admin-sidebar {display:none!important;width:0!important;flex:none!important}html.vh-sidebar-collapsed .crm-layout>.crm-main {flex:1 1 100%!important;width:100%!important}}
+</style>
 </head>
 <body class="vh-ui vh-crm vh-customers text-slate-800 antialiased">
 
+<div id="toast-container" class="fixed top-4 right-4 z-[120] flex flex-col gap-2 pointer-events-none"></div>
 <div id="mobile-drawer-overlay" onclick="toggleAdminDrawer(false)" class="fixed inset-0 bg-slate-900/60 z-[70] hidden lg:hidden"></div>
 
-<div class="flex min-h-screen">
+<!-- Import CSV Modal (triggered from header button) -->
+<div id="import-csv-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full border border-slate-200 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+            <h3 class="text-base font-extrabold text-slate-800">Import Customers CSV</h3>
+            <button type="button" onclick="closeImportModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+        </div>
+        <form method="POST" enctype="multipart/form-data" class="space-y-4">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="import_csv">
+            <input type="file" name="csv_file" accept=".csv" required class="w-full text-xs border border-slate-200 rounded-xl p-2.5">
+            <div class="flex gap-2.5">
+                <button type="button" onclick="closeImportModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Cancel</button>
+                <button type="submit" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs"><i class="fa-solid fa-upload mr-1"></i>Upload &amp; Import</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Quick Add Liked Property Modal -->
+<div id="like-prop-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full border border-slate-200 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+            <h3 class="text-base font-extrabold text-slate-800">Add Liked Property</h3>
+            <button type="button" onclick="closeLikePropModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+        </div>
+        <input type="hidden" id="like-prop-customer-id">
+        <input type="text" id="like-prop-search" oninput="filterLikeModalProps(this.value)" placeholder="Search active property..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        <div id="like-prop-list" class="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+            {% for p in active_properties %}
+                <button type="button" onclick="addLikedPropAjax({{ p.id }})" data-title="{{ p.property_name|lower }} {{ p.area|lower }}" class="like-modal-opt w-full text-left px-3.5 py-2.5 hover:bg-indigo-50 text-xs font-semibold flex justify-between items-center gap-2">
+                    <span class="truncate">{{ p.property_name }} ({{ p.area }})</span>
+                    <span class="text-indigo-600 font-bold shrink-0">₹{{ p.price|floatformat:0 }}</span>
+                </button>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<!-- Add Area Modal -->
+<div id="add-area-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-200 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+            <h3 class="text-base font-extrabold">Add New Area</h3>
+            <button type="button" onclick="closeAddAreaModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+        </div>
+        <input type="text" id="new-area-input" placeholder="e.g. Satellite" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm">
+        <div class="flex gap-2.5">
+            <button type="button" onclick="closeAddAreaModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Cancel</button>
+            <button type="button" onclick="saveNewArea()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs">Add Area</button>
+        </div>
+    </div>
+</div>
+
+<div class="flex min-h-screen w-full max-w-full crm-layout">
     <!-- Sidebar -->
     <aside id="admin-sidebar" class="fixed inset-y-0 left-0 z-[80] w-64 bg-slate-900 text-white flex flex-col transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-300">
         <div class="p-6 flex items-center justify-between">
@@ -50,19 +305,21 @@
     </aside>
 
     <!-- Main Content -->
-    <main class="flex-1 flex flex-col min-w-0">
-        <header class="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8 gap-2">
+    <main class="flex-1 flex flex-col min-w-0 max-w-full crm-main">
+        <header class="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-6 gap-2">
             <div class="flex items-center gap-3">
-                <button onclick="toggleAdminDrawer(true)" class="lg:hidden w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700"><i class="fa-solid fa-bars"></i></button>
-                <h1 class="text-base sm:text-xl font-extrabold text-slate-800">Customer Management</h1>
+                <button onclick="toggleAdminDrawer(true)" class="lg:hidden w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700" aria-label="Open admin navigation"><i class="fa-solid fa-bars"></i></button>
+                    <button type="button" onclick="toggleDesktopSidebar()" id="desktop-sidebar-toggle" class="hidden lg:inline-flex w-10 h-10 rounded-xl bg-slate-100 hover:bg-indigo-50 items-center justify-center text-slate-700" title="Open/close AdminPortal navigation" aria-label="Open/close AdminPortal navigation" aria-expanded="true"><i class="fa-solid fa-bars"></i></button>
+                <h1 class="text-base sm:text-xl font-extrabold text-slate-800 truncate">Customer CRM</h1>
             </div>
             <div class="flex items-center gap-2">
+                <button type="button" onclick="openImportModal()" class="bg-slate-900 text-white px-3 py-2 rounded-xl text-xs font-bold hover:bg-slate-800 flex items-center gap-1.5"><i class="fa-solid fa-file-arrow-up"></i><span class="hidden sm:inline">Import</span></button>
                 <a href="{% url 'customer_demo_csv' %}" class="border border-slate-200 bg-white text-slate-700 px-3 py-2 rounded-xl text-xs font-bold hover:bg-slate-50 flex items-center gap-1.5"><i class="fa-solid fa-file-csv"></i><span class="hidden sm:inline">Demo CSV</span></a>
                 <a href="{% url 'export_customers_csv' %}?{{ request.GET.urlencode }}" class="border border-slate-200 bg-white text-slate-700 px-3 py-2 rounded-xl text-xs font-bold hover:bg-slate-50 flex items-center gap-1.5"><i class="fa-solid fa-download"></i><span class="hidden sm:inline">Export</span></a>
             </div>
         </header>
 
-        <div class="flex-1 p-4 sm:p-6 lg:p-8 space-y-5">
+        <div class="flex-1 min-w-0 max-w-full p-3 sm:p-5 lg:p-6 space-y-4">
             {% if messages %}
                 {% for message in messages %}
                 <div class="px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 {% if message.tags == 'error' %}bg-rose-50 text-rose-700 border border-rose-200{% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
@@ -72,53 +329,62 @@
                 {% endfor %}
             {% endif %}
 
-            <!-- Compact CRM workspace: show one action at a time. -->
-            <details id="crm-editor" class="vh-crm-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6" {% if edit_customer %}open{% endif %}>
+            <!-- Add / Edit Customer Form -->
+            <details id="crm-editor" class="vh-crm-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 overflow-visible" {% if edit_customer %}open{% endif %}>
                 <summary class="vh-crm-summary flex items-center justify-between gap-3 cursor-pointer list-none">
-                    <span class="flex items-center gap-3"><span class="vh-summary-icon"><i class="fa-solid fa-user-plus"></i></span><span><strong class="block text-sm font-extrabold">{% if edit_customer %}Edit Customer{% else %}Add Customer{% endif %}</strong><small class="text-xs text-slate-500">{% if edit_customer %}Update details and save{% else %}Open the form when you need a new record{% endif %}</small></span></span>
+                    <span class="flex items-center gap-3"><span class="vh-summary-icon"><i class="fa-solid fa-user-plus"></i></span><span><strong class="block text-sm font-extrabold">{% if edit_customer %}Edit Customer{% else %}Add Customer{% endif %}</strong><small class="text-xs text-slate-500">{% if edit_customer %}Update details and save{% else %}Open to add a new customer{% endif %}</small></span></span>
                     <i class="fa-solid fa-chevron-down vh-summary-chevron text-slate-400"></i>
                 </summary>
-                <div class="vh-crm-editor-content pt-5">
-                <form method="POST" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div class="vh-crm-editor-content pt-4">
+                <form method="POST" id="customer-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {% csrf_token %}
                     <input type="hidden" name="customer_id" value="{{ edit_customer.id|default:'' }}">
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Number *</label>
-                        <input name="phone" required maxlength="13" pattern="(\+91)?[0-9]{10}" value="{{ edit_customer.phone|default:'' }}" placeholder="9876543210" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <input name="phone" required maxlength="20" value="{{ edit_customer.phone|default:'' }}" placeholder="+91 9876543210" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-xs sm:text-sm">
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Name</label>
-                        <input name="name" value="{{ edit_customer.name|default:'' }}" placeholder="Customer name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <input name="name" value="{{ edit_customer.name|default:'' }}" placeholder="Customer name" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-xs sm:text-sm">
                     </div>
-                    <div>
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Areas</label>
-                        <input name="area" value="{{ edit_customer.area|default:'' }}" placeholder="Preferred areas" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                    <div class="relative sm:col-span-2">
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Areas (Search &amp; Select Multiple)</label>
+                        <div class="flex gap-1.5 items-start">
+                            <div id="area-token-box" onclick="document.getElementById('cust-area-input').focus()" class="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-indigo-500 flex flex-wrap items-center gap-1.5 cursor-text">
+                                <div id="area-tokens-list" class="flex flex-wrap gap-1.5"></div>
+                                <input type="text" id="cust-area-input" oninput="handleAreaSuggest(this.value)" onfocus="handleAreaSuggest(this.value)" onkeydown="handleAreaKeydown(event)" placeholder="Type area name..." autocomplete="off" class="flex-1 min-w-[110px] outline-none text-xs sm:text-sm bg-transparent py-0.5">
+                            </div>
+                            <button type="button" onclick="openAddAreaModal()" class="w-10 h-10 shrink-0 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center text-xs" title="Add New Area"><i class="fa-solid fa-plus"></i></button>
+                        </div>
+                        <div id="area-suggest-box" class="hidden absolute left-0 right-12 top-full mt-1 z-[90] bg-white border border-slate-200 rounded-xl shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 text-xs"></div>
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Tenant Type</label>
-                        <select name="tenant_type" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <select name="tenant_type" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm">
                             <option value="">Select</option>
                             {% for value,label in tenant_types %}
                                 <option value="{{ value }}" {% if edit_customer.tenant_type == value %}selected{% endif %}>{{ label }}</option>
                             {% endfor %}
                         </select>
                     </div>
-                    <div>
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">BHK</label>
-                        <select name="bhk" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
-                            <option value="">Select</option>
+                    <div class="sm:col-span-2">
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">BHK (Select Multiple)</label>
+                        <div class="flex flex-wrap gap-1.5 p-2 rounded-xl border border-slate-200 bg-slate-50/70">
                             {% for value,label in bhk_choices %}
-                                <option value="{{ value }}" {% if edit_customer.bhk == value %}selected{% endif %}>{{ label }}</option>
+                            <label class="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-bold hover:border-indigo-400">
+                                <input type="checkbox" name="bhk" value="{{ value }}" {% if value in selected_bhk_list %}checked{% endif %} class="accent-indigo-600">
+                                <span>{{ label }}</span>
+                            </label>
                             {% endfor %}
-                        </select>
+                        </div>
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Person Count</label>
-                        <input type="number" min="0" name="person_count" value="{{ edit_customer.person_count|default:'0' }}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Budget</label>
+                        <input name="budget" value="{{ edit_customer.budget|default:'' }}" placeholder="e.g. 5-10 k" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Furnishing Type</label>
-                        <select name="furnishing_type" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <select name="furnishing_type" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm">
                             <option value="">Select</option>
                             {% for value,label in furnishing_choices %}
                                 <option value="{{ value }}" {% if edit_customer.furnishing_type == value %}selected{% endif %}>{{ label }}</option>
@@ -126,147 +392,164 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Last Contact Date</label>
-                        <input type="date" name="last_contact_date" value="{{ edit_customer.last_contact_date|date:'Y-m-d' }}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Possession Date</label>
+                        <input type="date" name="possession_date" value="{{ edit_customer.possession_date|date:'Y-m-d' }}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Person Count</label>
+                        <input type="number" min="0" name="person_count" value="{{ edit_customer.person_count|default:'0' }}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Come From (Source)</label>
+                        <select name="source" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm">
+                            <option value="">Select</option>
+                            {% for value,label in source_choices %}
+                                <option value="{{ value }}" {% if edit_customer.source == value %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Last Contacted</label>
+                        <input type="date" name="last_contact_date" value="{% if edit_customer %}{{ edit_customer.last_contact_date|date:'Y-m-d' }}{% else %}{{ today_str }}{% endif %}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Property Liked (Multi-select)</label>
+                        <select name="liked_properties" multiple size="3" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs">
+                            {% for p in active_properties %}
+                                <option value="{{ p.id }}" {% if p.id in selected_liked_ids %}selected{% endif %}>{{ p.property_name }} (₹{{ p.price|floatformat:0 }})</option>
+                            {% endfor %}
+                        </select>
                     </div>
                     <div class="sm:col-span-2 lg:col-span-4">
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Customer Detail</label>
-                        <textarea name="customer_detail" rows="2" placeholder="Requirements, budget, notes..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">{{ edit_customer.customer_detail|default:'' }}</textarea>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Description</label>
+                        <textarea name="customer_detail" rows="2" placeholder="Requirements, notes..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">{{ edit_customer.customer_detail|default:'' }}</textarea>
                     </div>
-                    <div class="sm:col-span-2 lg:col-span-4 flex justify-end gap-2.5">
-                        {% if edit_customer %}<a href="{% url 'customer_dashboard' %}" class="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">Cancel</a>{% endif %}
-                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-sm hover:bg-indigo-700"><i class="fa-solid fa-floppy-disk mr-1.5"></i>Save Customer</button>
+                    <div class="sm:col-span-2 lg:col-span-4 flex justify-end gap-2">
+                        {% if edit_customer %}<a href="{% url 'customer_dashboard' %}" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Cancel</a>{% endif %}
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs sm:text-sm hover:bg-indigo-700"><i class="fa-solid fa-floppy-disk mr-1.5"></i>Save Customer</button>
                     </div>
                 </form>
                 </div>
             </details>
 
-            <!-- CSV Import -->
-            <details class="vh-crm-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
-                <summary class="vh-crm-summary cursor-pointer list-none flex items-center justify-between"><span class="text-sm font-extrabold"><i class="fa-solid fa-file-arrow-up mr-2 text-indigo-600"></i>Import CSV records</span><i class="fa-solid fa-chevron-down vh-summary-chevron text-slate-400"></i></summary>
-                <form method="POST" enctype="multipart/form-data" class="flex flex-col sm:flex-row sm:items-center gap-3 mt-4">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="import_csv">
-                    <input type="file" name="csv_file" accept=".csv" required class="text-xs sm:text-sm w-full sm:w-auto">
-                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold shrink-0"><i class="fa-solid fa-upload mr-1.5"></i>Import CSV</button>
+            <!-- Filters & Table -->
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 sm:p-5 space-y-4 min-w-0 w-full max-w-full">
+                <form method="GET" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end">
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Search</label><input name="q" value="{{ filters.q }}" placeholder="Search..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Name</label><input name="name" value="{{ filters.name }}" placeholder="Name" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Number</label><input name="phone" value="{{ filters.phone }}" placeholder="Number" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">BHK</label><select name="bhk" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"><option value="">All</option>{% for value,label in bhk_choices %}<option value="{{ value }}" {% if value in filters.bhk %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Furnishing</label><select name="furnishing_type" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"><option value="">Any</option>{% for value,label in furnishing_choices %}<option value="{{ value }}" {% if filters.furnishing_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Tenant Type</label><select name="tenant_type" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"><option value="">All</option>{% for value,label in tenant_types %}<option value="{{ value }}" {% if filters.tenant_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Area</label><input name="area" value="{{ filters.area }}" placeholder="Area" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Created At</label><select name="created_range" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"><option value="">All Time</option><option value="today" {% if filters.created_range == 'today' %}selected{% endif %}>Today</option><option value="week" {% if filters.created_range == 'week' %}selected{% endif %}>This Week</option><option value="month" {% if filters.created_range == 'month' %}selected{% endif %}>1 Month</option></select></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Per Page</label><select name="per_page" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"><option {% if per_page == 10 %}selected{% endif %}>10</option><option {% if per_page == 25 %}selected{% endif %}>25</option><option {% if per_page == 50 %}selected{% endif %}>50</option><option {% if per_page == 100 %}selected{% endif %}>100</option></select></div>
+                    <div class="col-span-2 lg:col-span-3 flex gap-2 justify-end">
+                        <a href="{% url 'customer_dashboard' %}" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Clear</a>
+                        <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs"><i class="fa-solid fa-filter mr-1"></i>Filter</button>
+                    </div>
                 </form>
-            </details>
 
-            <!-- Filters & List -->
-            <section class="vh-crm-results bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-5">
-                <div class="vh-crm-toolbar flex flex-wrap items-center justify-between gap-2">
-                    <div><h2 class="text-base font-extrabold">Customers</h2><p class="text-xs text-slate-500">Search and manage your saved contacts</p></div>
-                    <form method="GET" class="flex gap-2 w-full sm:w-auto"><input name="q" value="{{ filters.q }}" placeholder="Search name or number" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-sm"><button class="vh-primary-action px-4 rounded-xl text-xs font-bold" aria-label="Search"><i class="fa-solid fa-search"></i></button></form>
-                </div>
-                <details class="vh-crm-advanced" {% if request.GET.phone or request.GET.name or request.GET.area or request.GET.tenant_type or request.GET.bhk or request.GET.property or request.GET.location_link %}open{% endif %}>
-                    <summary class="vh-crm-summary cursor-pointer list-none text-xs font-bold text-indigo-600 flex items-center gap-2 mb-3"><i class="fa-solid fa-sliders"></i> Advanced filters <i class="fa-solid fa-chevron-down vh-summary-chevron"></i></summary>
-                <form method="GET" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
-                    <input name="q" value="{{ filters.q }}" placeholder="Search all..." class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <input name="phone" value="{{ filters.phone }}" placeholder="Number" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <input name="name" value="{{ filters.name }}" placeholder="Name" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <input name="area" value="{{ filters.area }}" placeholder="Area" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <select name="tenant_type" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"><option value="">Tenant Type</option>{% for value,label in tenant_types %}<option value="{{ value }}" {% if filters.tenant_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-                    <select name="bhk" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"><option value="">BHK</option>{% for value,label in bhk_choices %}<option value="{{ value }}" {% if filters.bhk == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-                    <input name="person_count" value="{{ filters.person_count }}" placeholder="Persons" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <select name="furnishing_type" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"><option value="">Furnishing</option>{% for value,label in furnishing_choices %}<option value="{{ value }}" {% if filters.furnishing_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-                    <input name="customer_detail" value="{{ filters.customer_detail }}" placeholder="Detail" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <input type="date" name="last_contact_date" value="{{ filters.last_contact_date }}" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <select name="per_page" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"><option {% if per_page == 10 %}selected{% endif %}>10</option><option {% if per_page == 25 %}selected{% endif %}>25</option><option {% if per_page == 50 %}selected{% endif %}>50</option><option {% if per_page == 100 %}selected{% endif %}>100</option></select>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs sm:text-sm">Filter</button>
-                </form>
-                </details>
-
-                <form method="POST" id="bulk-delete-form">
+                <form method="POST" id="bulk-delete-form" class="min-w-0 w-full">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="delete_selected">
                     <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
-                        <p class="text-xs sm:text-sm font-semibold text-slate-500">{{ page_obj.paginator.count }} customer(s) total (CRM + Logged-in App Users)</p>
+                        <p class="text-xs font-semibold text-slate-500">{{ page_obj.paginator.count }} customer(s) total</p>
                         <button type="submit" class="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold" onclick="return confirm('Delete selected customers?')"><i class="fa-solid fa-trash mr-1.5"></i>Delete Selected</button>
                     </div>
 
-                    <!-- Mobile Card View -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
-                        {% for customer in page_obj %}
-                        <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    <input type="checkbox" name="selected_ids" value="{{ customer.id }}" class="w-4 h-4 accent-indigo-600">
-                                    <div class="min-w-0">
-                                        <p class="font-extrabold text-sm text-slate-800 truncate">
-                                            {{ customer.name|default:'Unnamed' }}
-                                            {% if customer.user %}<span class="ml-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">App User (@{{ customer.user.username }})</span>{% endif %}
-                                        </p>
-                                        <a href="tel:{{ customer.phone }}" class="text-xs font-bold text-emerald-600"><i class="fa-solid fa-phone mr-1"></i>{{ customer.phone|default:'No phone' }}</a>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-1 shrink-0">
-                                    <a href="{% url 'customer_dashboard' %}?edit={{ customer.id }}" class="w-8 h-8 rounded-lg bg-white border border-slate-200 text-indigo-600 flex items-center justify-center text-xs"><i class="fa-solid fa-pen"></i></a>
-                                    <button type="button" onclick="deleteSingleCustomer('{% url 'delete_customer' customer.id %}')" class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-xs"><i class="fa-solid fa-trash"></i></button>
-                                </div>
-                            </div>
-                            <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                                {% if customer.area %}<span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200">{{ customer.area }}</span>{% endif %}
-                                {% if customer.bhk %}<span class="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">{{ customer.get_bhk_display }}</span>{% endif %}
-                                {% if customer.tenant_type %}<span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700">{{ customer.get_tenant_type_display }}</span>{% endif %}
-                                {% if customer.furnishing_type %}<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-700">{{ customer.get_furnishing_type_display }}</span>{% endif %}
-                            </div>
-                            {% if customer.customer_detail %}<p class="text-xs text-slate-500">{{ customer.customer_detail|truncatechars:100 }}</p>{% endif %}
-                            {% if customer.last_contact_date %}<p class="text-[11px] text-slate-400">Last contact: {{ customer.last_contact_date }}</p>{% endif %}
-                        </div>
-                        {% empty %}
-                        <p class="col-span-full text-center text-slate-400 text-sm py-8">No customers found.</p>
-                        {% endfor %}
-                    </div>
-
-                    <!-- Desktop Table View -->
-                    <div class="hidden md:block overflow-x-auto">
-                        <table class="w-full text-left border-collapse">
+                    <!-- Slidable Table (Mobile & Desktop) -->
+                    <div class="vh-crm-table-shell shadow-sm" id="cust-table-shell">
+                        <div class="vh-crm-table-wrap" tabindex="0">
+                        <table class="crm-table vh-crm-table w-full text-left border-collapse text-xs">
                             <thead>
-                                <tr class="bg-slate-50 border-y border-slate-200">
-                                    <th class="px-4 py-3"><input type="checkbox" onclick="toggleAll(this)"></th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Number</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Name / Source</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Area</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Need</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Detail</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Last Contact</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase text-right">Actions</th>
+                                <tr class="bg-gradient-to-r from-indigo-700 via-blue-700 to-indigo-800 text-white">
+                                    <th class="px-3 py-3 text-center"><input type="checkbox" onclick="toggleAll(this)"></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('name')">Customer <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('tenant_type')">Tenant Type <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('source')">Source <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('bhk')">BHK <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('budget')">Budget <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('furnishing_type')">Furnishing <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('area')">Area <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase">Liked Property</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase">Description</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('person_count')">Persons <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('last_contact_date')">Last Contact <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('updated_at')">Updated At <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase text-center">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-100">
+                            <tbody>
                                 {% for customer in page_obj %}
-                                <tr class="hover:bg-slate-50">
-                                    <td class="px-4 py-4"><input type="checkbox" name="selected_ids" value="{{ customer.id }}"></td>
-                                    <td class="px-4 py-4 font-semibold"><a href="tel:{{ customer.phone }}" class="text-emerald-600 hover:text-emerald-700"><i class="fa-solid fa-phone mr-1.5"></i>{{ customer.phone|default:'-' }}</a></td>
-                                    <td class="px-4 py-4">
-                                        <span class="font-semibold">{{ customer.name|default:'-' }}</span>
-                                        {% if customer.user %}
-                                            <span class="ml-1.5 px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">App User (@{{ customer.user.username }})</span>
-                                        {% else %}
-                                            <span class="ml-1.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">CRM</span>
-                                        {% endif %}
+                                <tr id="cust-row-{{ customer.id }}" class="transition-colors {% if not customer.is_active %}bg-rose-100/90 hover:bg-rose-100{% else %}odd:bg-white even:bg-slate-50/70 hover:bg-indigo-50/50{% endif %}">
+                                    <td class="px-3 py-2.5 text-center align-top"><input type="checkbox" name="selected_ids" value="{{ customer.id }}"></td>
+
+                                    <!-- Customer: WhatsApp left + Name + Call number below -->
+                                    <td class="px-3 py-2.5 align-top min-w-[160px] whitespace-nowrap">
+                                        <div class="flex items-center gap-2">
+                                            <a href="https://wa.me/{% if customer.phone|length == 10 %}91{{ customer.phone }}{% else %}{{ customer.phone|cut:'+'|cut:' ' }}{% endif %}" target="_blank" rel="noopener noreferrer" class="w-7 h-7 rounded-lg bg-[#25D366]/15 text-[#25D366] hover:bg-[#25D366] hover:text-white flex items-center justify-center shrink-0 transition-colors" title="WhatsApp">
+                                                <i class="fa-brands fa-whatsapp text-sm"></i>
+                                            </a>
+                                            <div class="min-w-0">
+                                                <span class="font-extrabold text-slate-900 block truncate">{{ customer.name|default:'Unnamed' }}</span>
+                                                <a href="tel:{{ customer.phone }}" class="text-[11px] font-bold text-blue-600 hover:underline block"><i class="fa-solid fa-phone mr-1 text-[9px]"></i>{{ customer.phone|default:'-' }}</a>
+                                            </div>
+                                        </div>
                                     </td>
-                                    <td class="px-4 py-4 text-sm">{{ customer.area|default:'-' }}</td>
-                                    <td class="px-4 py-4 text-xs font-medium">{{ customer.get_tenant_type_display|default:'-' }} / {{ customer.get_bhk_display|default:'-' }} / {{ customer.get_furnishing_type_display|default:'-' }} / {{ customer.person_count }}</td>
-                                    <td class="px-4 py-4 text-xs text-slate-500 max-w-xs">{{ customer.customer_detail|truncatechars:85|default:'-' }}</td>
-                                    <td class="px-4 py-4 text-xs">{{ customer.last_contact_date|default:'-' }}</td>
-                                    <td class="px-4 py-4 text-right whitespace-nowrap">
-                                        <a href="{% url 'customer_dashboard' %}?edit={{ customer.id }}" class="inline-flex w-9 h-9 items-center justify-center rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"><i class="fa-solid fa-pen-to-square"></i></a>
-                                        <button type="button" onclick="deleteSingleCustomer('{% url 'delete_customer' customer.id %}')" class="w-9 h-9 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash"></i></button>
+
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap font-semibold">{{ customer.get_tenant_type_display|default:'-' }}</td>
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap">
+                                        {% if customer.source %}<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-[10px]">{{ customer.get_source_display }}</span>{% else %}-{% endif %}
+                                    </td>
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap font-bold">{{ customer.get_bhk_labels }}</td>
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap font-bold text-emerald-700">{{ customer.budget|default:'-' }}</td>
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap font-semibold">{{ customer.get_furnishing_type_display|default:'-' }}</td>
+                                    <td class="px-3 py-2.5 align-top min-w-[110px] whitespace-normal break-words font-semibold">{{ customer.get_area_display }}</td>
+
+                                    <!-- Liked Property -->
+                                    <td class="px-3 py-2.5 align-top min-w-[170px]" id="cust-liked-{{ customer.id }}">
+                                        <div class="flex flex-wrap gap-1 items-center">
+                                            {% for lp in customer.liked_properties.all %}
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold">
+                                                    <a href="{% url 'property_detail' lp.id %}" target="_blank" class="hover:underline">{{ lp.property_name }}</a>
+                                                    <button type="button" onclick="removeLikedPropAjax({{ customer.id }}, {{ lp.id }})" class="text-rose-500 hover:text-rose-700 ml-0.5 font-black" title="Remove">×</button>
+                                                </span>
+                                            {% endfor %}
+                                            <button type="button" onclick="openLikePropModal({{ customer.id }})" class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 hover:bg-indigo-200 flex items-center justify-center text-[10px] font-bold" title="Add Liked Property">
+                                                <i class="fa-solid fa-plus"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+
+                                    <td class="px-2.5 py-2 align-top min-w-[150px] max-w-[220px] whitespace-normal break-words text-[11px] text-slate-600"><div class="flex items-start justify-between gap-1"><span class="js-expand-target line-clamp-2">{{ customer.customer_detail|default:'-' }}</span><button type="button" onclick="toggleExpandCell(this)" aria-expanded="false" class="w-5 h-5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 flex items-center justify-center shrink-0" title="Expand"><i class="fa-solid fa-chevron-down text-[9px] transition-transform"></i></button></div></td>
+                                    <td class="px-3 py-2.5 align-top text-center font-bold">{{ customer.person_count }}</td>
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap text-[11px]">{{ customer.last_contact_date|date:"d M Y"|default:'-' }}</td>
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap text-[11px]">{{ customer.updated_at|date:"d M Y" }}</td>
+
+                                    <!-- Actions -->
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap text-center">
+                                        <div class="flex items-center justify-center gap-1">
+                                            <button type="button" onclick="toggleCustomerActive({{ customer.id }}, this)" title="{% if customer.is_active %}Deactivate{% else %}Activate{% endif %}"
+                                                class="w-7 h-7 rounded-lg flex items-center justify-center transition-colors {% if customer.is_active %}bg-emerald-100 text-emerald-700 hover:bg-emerald-200{% else %}bg-rose-600 text-white hover:bg-rose-700{% endif %}">
+                                                <i class="fa-solid {% if customer.is_active %}fa-toggle-on{% else %}fa-toggle-off{% endif %} text-xs"></i>
+                                            </button>
+                                            <a href="{% url 'customer_dashboard' %}?edit={{ customer.id }}" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 flex items-center justify-center"><i class="fa-solid fa-pen-to-square"></i></a>
+                                            <button type="button" onclick="deleteCustomerAjax({{ customer.id }})" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-trash"></i></button>
+                                        </div>
                                     </td>
                                 </tr>
                                 {% empty %}
-                                <tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">No customers found.</td></tr>
+                                <tr><td colspan="14" class="px-4 py-8 text-center text-slate-400 font-bold">No customers found.</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>
+                        </div>
                     </div>
                 </form>
 
-                <form id="single-delete-form" method="POST" class="hidden">{% csrf_token %}</form>
-
                 {% if page_obj.has_other_pages %}
-                <div class="flex items-center justify-between pt-4 border-t border-slate-100 text-xs sm:text-sm">
+                <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs sm:text-sm">
                     <span class="text-slate-500 font-semibold">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
                     <div class="flex gap-2">
                         {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}&per_page={{ per_page }}" class="px-3.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 font-bold">Previous</a>{% endif %}
@@ -280,18 +563,162 @@
 </div>
 
 <script>
+const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
 function toggleAdminDrawer(open) {
     const sb = document.getElementById('admin-sidebar'), ov = document.getElementById('mobile-drawer-overlay');
     if (open) { sb.classList.remove('-translate-x-full'); ov.classList.remove('hidden'); }
     else { sb.classList.add('-translate-x-full'); ov.classList.add('hidden'); }
 }
-function toggleAll(source) { document.querySelectorAll('input[name="selected_ids"]').forEach(i => i.checked = source.checked); }
-function deleteSingleCustomer(actionUrl) {
-    if (!confirm('Delete this customer?')) return;
-    const f = document.getElementById('single-delete-form');
-    f.action = actionUrl;
-    f.submit();
+function showToast(message, type = 'success') {
+    const container = document.getElementById('toast-container'), toast = document.createElement('div');
+    toast.className = 'flex items-center gap-2.5 px-4 py-3 rounded-2xl border bg-white shadow-xl pointer-events-auto text-xs font-bold';
+    const icon = document.createElement('i');
+    icon.className = `fa-solid ${type === 'error' ? 'fa-circle-exclamation text-rose-500' : 'fa-circle-check text-emerald-500'}`;
+    const label = document.createElement('span'); label.textContent = message;
+    toast.append(icon, label);
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
 }
+function toggleAll(source) { document.querySelectorAll('input[name="selected_ids"]').forEach(i => i.checked = source.checked); }
+function sortTable(field) {
+    const params = new URLSearchParams(window.location.search);
+    const curSort = params.get('sort') || 'id';
+    const curDir = params.get('dir') || 'desc';
+    params.set('sort', field);
+    params.set('dir', (curSort === field && curDir === 'desc') ? 'asc' : 'desc');
+    window.location.search = params.toString();
+}
+function openImportModal() { const m = document.getElementById('import-csv-modal'); m.classList.remove('hidden'); m.classList.add('flex'); }
+function closeImportModal() { const m = document.getElementById('import-csv-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+
+function openAddAreaModal() { const m = document.getElementById('add-area-modal'); m.classList.remove('hidden'); m.classList.add('flex'); document.getElementById('new-area-input').value = ''; document.getElementById('new-area-input').focus(); }
+function closeAddAreaModal() { const m = document.getElementById('add-area-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+async function saveNewArea() {
+    const name = document.getElementById('new-area-input').value.trim();
+    if (!name) return showToast('Enter an area name.', 'error');
+    const res = await fetch('{% url "add_area" %}', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ name })
+    });
+    const data = await res.json();
+    if (data.status === 'success') {
+        if (!knownAreas.includes(data.name)) knownAreas.push(data.name);
+        addAreaToken(data.name);
+        closeAddAreaModal();
+        showToast('Area added!');
+    } else showToast(data.error || 'Error adding area', 'error');
+}
+
+async function toggleCustomerActive(custId, btn) {
+    btn.disabled = true;
+    try {
+        const res = await fetch(`/admn/customers/${custId}/toggle-active/`, {
+            method: 'POST', headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const data = await res.json();
+        if (data.status === 'success') {
+            const row = document.getElementById(`cust-row-${custId}`);
+            if (data.is_active) {
+                row.classList.remove('bg-rose-100/90', 'hover:bg-rose-100');
+                row.classList.add('bg-white', 'hover:bg-indigo-50/40');
+                btn.className = 'w-7 h-7 rounded-lg flex items-center justify-center transition-colors bg-emerald-100 text-emerald-700 hover:bg-emerald-200';
+                btn.innerHTML = '<i class="fa-solid fa-toggle-on text-xs"></i>';
+                showToast('Customer activated.');
+            } else {
+                row.classList.remove('bg-white', 'hover:bg-indigo-50/40');
+                row.classList.add('bg-rose-100/90', 'hover:bg-rose-100');
+                btn.className = 'w-7 h-7 rounded-lg flex items-center justify-center transition-colors bg-rose-600 text-white hover:bg-rose-700';
+                btn.innerHTML = '<i class="fa-solid fa-toggle-off text-xs"></i>';
+                showToast('Customer deactivated.');
+            }
+        }
+    } finally { btn.disabled = false; }
+}
+
+async function deleteCustomerAjax(custId) {
+    if (!confirm('Delete this customer?')) return;
+    const res = await fetch(`/admn/customers/delete/${custId}/`, {
+        method: 'POST', headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    if ((await res.json()).status === 'success') {
+        document.getElementById(`cust-row-${custId}`)?.remove();
+        showToast('Customer deleted.');
+    }
+}
+
+function openLikePropModal(custId) {
+    document.getElementById('like-prop-customer-id').value = custId;
+    document.getElementById('like-prop-search').value = '';
+    filterLikeModalProps('');
+    const m = document.getElementById('like-prop-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+}
+function closeLikePropModal() {
+    const m = document.getElementById('like-prop-modal'); m.classList.add('hidden'); m.classList.remove('flex');
+}
+function filterLikeModalProps(q) {
+    const query = q.toLowerCase().trim();
+    document.querySelectorAll('.like-modal-opt').forEach(btn => {
+        btn.style.display = btn.dataset.title.includes(query) ? 'flex' : 'none';
+    });
+}
+function renderLikedCell(custId, liked) {
+    const cell = document.getElementById(`cust-liked-${custId}`).querySelector('div');
+    const chips = liked.map(p => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold"><a href="/property/${p.id}/" target="_blank" class="hover:underline">${p.title}</a><button type="button" onclick="removeLikedPropAjax(${custId}, ${p.id})" class="text-rose-500 hover:text-rose-700 ml-0.5 font-black" title="Remove">×</button></span>`).join('');
+    cell.innerHTML = chips + `<button type="button" onclick="openLikePropModal(${custId})" class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 hover:bg-indigo-200 flex items-center justify-center text-[10px] font-bold"><i class="fa-solid fa-plus"></i></button>`;
+}
+async function addLikedPropAjax(propId) {
+    const custId = document.getElementById('like-prop-customer-id').value;
+    const res = await fetch(`/admn/customers/${custId}/liked-properties/`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ action: 'add', property_id: propId })
+    });
+    const data = await res.json();
+    if (data.status === 'success') {
+        renderLikedCell(custId, data.liked_properties);
+        closeLikePropModal();
+        showToast('Property liked!');
+    }
+}
+async function removeLikedPropAjax(custId, propId) {
+    const res = await fetch(`/admn/customers/${custId}/liked-properties/`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ action: 'remove', property_id: propId })
+    });
+    const data = await res.json();
+    if (data.status === 'success') {
+        renderLikedCell(custId, data.liked_properties);
+        showToast('Property removed.');
+    }
+}
+</script>
+
+<script>
+(function(){
+ const KEY='vh-crm-sidebar-collapsed';
+ function syncSidebar(){
+   const collapsed=document.documentElement.classList.contains('vh-sidebar-collapsed');
+   const sidebar=document.getElementById('admin-sidebar');
+   const main=document.querySelector('.crm-layout > .crm-main');
+   const button=document.getElementById('desktop-sidebar-toggle');
+   if(window.matchMedia('(min-width:1024px)').matches){
+     if(sidebar){sidebar.style.setProperty('display',collapsed?'none':'flex','important');}
+     if(main){main.style.setProperty('min-width','0','important');main.style.setProperty('width',collapsed?'100%':'0','important');}
+   }else{
+     if(sidebar)sidebar.style.removeProperty('display');
+     if(main)main.style.setProperty('width','100%','important');
+   }
+   if(button){button.setAttribute('aria-expanded',String(!collapsed));button.setAttribute('aria-label',collapsed?'Show AdminPortal sidebar':'Hide AdminPortal sidebar');}
+ }
+ window.toggleDesktopSidebar=function(){
+   document.documentElement.classList.toggle('vh-sidebar-collapsed');
+   try{localStorage.setItem(KEY,document.documentElement.classList.contains('vh-sidebar-collapsed')?'1':'0');}catch(e){}
+   syncSidebar();
+ };
+ try{if(localStorage.getItem(KEY)==='1')document.documentElement.classList.add('vh-sidebar-collapsed');}catch(e){}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',syncSidebar);else syncSidebar();
+ window.addEventListener('resize',syncSidebar);
+})();
 </script>
 </body>
 </html>

@@ -47,6 +47,7 @@
         .filter-pill-active { background-color: #2563eb !important; color: #ffffff !important; border-color: #2563eb !important; }
     </style>
     <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+    <script src="{% static 'VH_rentals/share.js' %}"></script>
 </head>
 <body class="vh-ui vh-explore bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased pb-24 md:pb-10">
 
@@ -232,6 +233,7 @@
                         <button type="button" onclick="setFilterChip('furnish', '', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 filter-pill-active transition-all">Any</button>
                         <button type="button" onclick="setFilterChip('furnish', 'FULL', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Full</button>
                         <button type="button" onclick="setFilterChip('furnish', 'SEMI', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Semi</button>
+                        <button type="button" onclick="setFilterChip('furnish', 'KITCHEN_FIXED', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Kitchen Fixed</button>
                         <button type="button" onclick="setFilterChip('furnish', 'UNFURNISHED', this)" data-group="furnish" class="filter-chip py-2 px-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 transition-all">Unfurnished</button>
                     </div>
                 </div>
@@ -367,8 +369,11 @@
                 deposit: {{ property.deposit|floatformat:0 }},
                 bhk: (function(name) { const m = name.match(/\b(\d+)\s*BHK\b/i); return m ? Number(m[1]) : 0; })("{{ property.property_name|escapejs }}"),
                 furnishing: "{{ property.type|escapejs }}",
+                furnishingLabel: "{{ property.get_type_display|escapejs }}",
                 buildingType: "{{ property.building_type|escapejs }}",
                 buildingTypeLabel: "{{ property.get_building_type_display|escapejs }}",
+                tenantLabel: "{{ property.get_tenant_label|escapejs }}",
+                sharePhoto: "{{ property.get_share_photo_url|escapejs }}",
                 dateAdded: "{{ property.created_at|date:'M d'|escapejs }}",
                 timestamp: new Date("{{ property.created_at|date:'c'|escapejs }}").getTime(),
                 tenantInfo: {
@@ -477,6 +482,10 @@
         }
 
         function openPropertyDetail(propId) {
+            if (!isAuthenticated) {
+                openAuthModal(true, `/property/${propId}/`);
+                return;
+            }
             window.location.href = `/property/${propId}/`;
         }
 
@@ -527,6 +536,20 @@
         }
 
         function applyFiltersAndCloseModal() { applyFilters(); toggleFilterModal(false); }
+
+        function shareCardProperty(e, propId) {
+            e.stopPropagation();
+            const p = allProperties.find(item => item.id === propId);
+            if (!p || !window.VHShare) return;
+            window.VHShare.open({
+                id: p.id,
+                title: p.title,
+                price: p.price,
+                area: p.area,
+                url: `/property/${p.id}/`,
+                sharePhoto: p.sharePhoto || ''
+            });
+        }
 
         async function toggleFavorite(e, propId) {
             e.stopPropagation();
@@ -635,6 +658,45 @@
             renderGrid(filtered);
         }
 
+        let cardSlideTimer = null;
+
+        function startCardImageAutoCycle() {
+            if (cardSlideTimer) clearInterval(cardSlideTimer);
+            cardSlideTimer = setInterval(() => {
+                document.querySelectorAll('.js-card-slider[data-count]').forEach(slider => {
+                    const count = parseInt(slider.getAttribute('data-count'), 10);
+                    if (!count || count < 2) return;
+                    const slides = slider.querySelectorAll('.js-card-slide');
+                    if (slides.length < 2) return;
+                    let idx = parseInt(slider.getAttribute('data-idx') || '0', 10);
+                    const nextIdx = (idx + 1) % slides.length;
+                    slides[idx].classList.remove('opacity-100');
+                    slides[idx].classList.add('opacity-0');
+                    slides[nextIdx].classList.remove('opacity-0');
+                    slides[nextIdx].classList.add('opacity-100');
+                    slider.setAttribute('data-idx', String(nextIdx));
+                    const counter = slider.querySelector('.js-card-slide-dot');
+                    if (counter) counter.textContent = `${nextIdx + 1}/${slides.length}`;
+                });
+            }, 2800);
+        }
+
+        function getFurnishingColorClass(furnish) {
+            if (furnish === 'FULL') return 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:border-emerald-800';
+            if (furnish === 'SEMI') return 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800';
+            if (furnish === 'KITCHEN_FIXED') return 'bg-cyan-100 text-cyan-800 border-cyan-200 dark:bg-cyan-900/40 dark:text-cyan-300 dark:border-cyan-800';
+            return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+        }
+
+        function getShortTenantBadge(t) {
+            const parts = [];
+            if (t.isFamily) parts.push('Family');
+            if (t.isBoy && t.isGirl) parts.push('Bachelors');
+            else if (t.isBoy) parts.push('Boys');
+            else if (t.isGirl) parts.push('Girls');
+            return parts.length ? 'For ' + parts.join(' & ') : 'All Tenants';
+        }
+
         function renderGrid(props) {
             const grid = document.getElementById('grid');
             if (!showingFavoritesOnly) document.getElementById('listing-count').innerText = `${props.length} Properties`;
@@ -643,49 +705,73 @@
                 return;
             }
             grid.innerHTML = props.map(p => {
-                const firstMedia = p.media && p.media.length > 0 ? p.media[0] : { url: 'https://placehold.co/400x300/e2e8f0/475569?text=No+Image', type: 'IMAGE' };
+                const mediaList = (p.media && p.media.length > 0) ? p.media : [{ url: 'https://placehold.co/400x300/e2e8f0/475569?text=No+Image', type: 'IMAGE' }];
+                const imageItems = mediaList.filter(m => m.type !== 'VIDEO');
                 const isFav = userFavorites.includes(p.id);
                 const safeTitle = escapeCardText(p.title);
                 const safeLocation = escapeCardText(p.location);
                 const safeArea = escapeCardText(p.area);
-                const safeMediaUrl = escapeCardText(firstMedia.url);
                 const safeType = escapeCardText(p.buildingTypeLabel);
-                const safeFurnishing = escapeCardText(p.furnishing === 'FULL' ? 'FULL' : p.furnishing === 'SEMI' ? 'SEMI' : 'UNFURNISHED');
-                const mediaHtml = firstMedia.type === 'VIDEO'
-                    ? `<video src="${safeMediaUrl}" muted autoplay loop playsinline class="media-preview"></video>`
-                    : `<img src="${safeMediaUrl}" class="media-preview" alt="${safeTitle}" loading="lazy">`;
+                const safeFurnishingLabel = escapeCardText(p.furnishingLabel || (p.furnishing === 'FULL' ? 'Full Furnished' : p.furnishing === 'SEMI' ? 'Semi Furnished' : 'Unfurnished'));
+                const furnishClass = getFurnishingColorClass(p.furnishing);
+                const tenantBadge = escapeCardText(getShortTenantBadge(p.tenantInfo));
+
+                let mediaHtml = '';
+                if (imageItems.length > 1) {
+                    mediaHtml = `
+                        <div class="js-card-slider relative w-full h-full" data-count="${imageItems.length}" data-idx="0">
+                            ${imageItems.map((m, idx) => `
+                                <img src="${escapeCardText(m.url)}" alt="${safeTitle}" loading="${idx === 0 ? 'eager' : 'lazy'}"
+                                     class="js-card-slide media-preview absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${idx === 0 ? 'opacity-100' : 'opacity-0'}">
+                            `).join('')}
+                            <span class="js-card-slide-dot absolute bottom-2.5 right-2.5 z-20 px-1.5 py-0.5 rounded-md bg-black/55 text-white text-[9px] font-bold">1/${imageItems.length}</span>
+                        </div>`;
+                } else {
+                    const firstMedia = mediaList[0];
+                    const safeMediaUrl = escapeCardText(firstMedia.url);
+                    mediaHtml = firstMedia.type === 'VIDEO'
+                        ? `<video src="${safeMediaUrl}" muted autoplay loop playsinline class="media-preview"></video>`
+                        : `<img src="${safeMediaUrl}" class="media-preview" alt="${safeTitle}" loading="lazy">`;
+                }
+
                 const heartClass = isFav ? "fa-solid fa-heart text-rose-500" : "fa-regular fa-heart text-white";
                 return `
-                    <div class="property-card bg-white dark:bg-slate-900 rounded-[1.5rem] overflow-hidden border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col relative cursor-pointer" onclick="openPropertyDetail(${p.id})">
+                    <div class="property-card bg-white dark:bg-slate-900 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col relative cursor-pointer" onclick="openPropertyDetail(${p.id})">
                         <div class="aspect-[4/3] w-full overflow-hidden relative bg-slate-100 dark:bg-slate-800 group">
                             ${mediaHtml}
-                            <div class="absolute inset-0 card-image-overlay opacity-80 group-hover:opacity-100 transition-opacity"></div>
-                            <div class="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10 pr-10">
-                                <span class="bg-blue-600/90 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm">${p.bhk ? p.bhk + ' BHK' : 'RENTAL'}</span>
-                                <span class="bg-indigo-600/90 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm uppercase">${safeType}</span>
-                                <span class="vh-furnishing-badge bg-black/40 backdrop-blur text-white text-[10px] font-bold px-2.5 py-1 rounded-md shadow-sm border border-white/10 uppercase">${safeFurnishing}</span>
+                            <div class="absolute inset-0 card-image-overlay opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none"></div>
+                            <div class="absolute top-2.5 left-2.5 flex flex-wrap gap-1 z-10 pr-9">
+                                <span class="bg-blue-600/95 backdrop-blur text-white text-[9px] sm:text-[10px] font-extrabold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md shadow-sm">${p.bhk ? p.bhk + ' BHK' : 'RENTAL'}</span>
+                                <span class="bg-indigo-600/95 backdrop-blur text-white text-[9px] sm:text-[10px] font-extrabold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md shadow-sm uppercase">${safeType}</span>
                             </div>
-                            <button class="absolute top-3 right-3 z-20 w-8 h-8 flex items-center justify-center bg-black/25 backdrop-blur-md rounded-full hover:bg-black/45 transition-colors" onclick="toggleFavorite(event, ${p.id})">
-                                <i class="${heartClass} text-sm"></i>
-                            </button>
-                            <div class="absolute bottom-3 left-3 right-3 z-10 flex justify-between items-end">
+                            <div class="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5">
+                                <button type="button" class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-black/35 backdrop-blur-md rounded-full hover:bg-black/55 text-white transition-colors" onclick="shareCardProperty(event, ${p.id})" title="Share">
+                                    <i class="fa-solid fa-share-nodes text-[11px] sm:text-xs"></i>
+                                </button>
+                                <button type="button" class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-black/35 backdrop-blur-md rounded-full hover:bg-black/55 transition-colors" onclick="toggleFavorite(event, ${p.id})" title="Save">
+                                    <i class="${heartClass} text-xs sm:text-sm"></i>
+                                </button>
+                            </div>
+                            <div class="absolute bottom-2.5 left-2.5 right-10 z-10 flex justify-between items-end pointer-events-none">
                                 <div>
-                                    <p class="text-white/80 text-[10px] font-bold uppercase tracking-wider mb-0.5">Monthly Rent</p>
-                                    <p class="text-white font-black text-xl leading-none">₹${p.price.toLocaleString('en-IN')}</p>
+                                    <p class="text-white font-black text-base sm:text-lg leading-none">₹${p.price.toLocaleString('en-IN')}<span class="text-[10px] font-semibold text-white/80">/mo</span></p>
                                 </div>
-                                <span class="text-white/60 text-[10px] font-semibold">${p.dateAdded}</span>
                             </div>
                         </div>
-                        <div class="p-4 flex flex-col flex-1 bg-white dark:bg-slate-900">
-                            <h3 class="text-sm font-extrabold text-slate-900 dark:text-white line-clamp-1 mb-1">${safeTitle}</h3>
-                            <div class="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                                <i class="fas fa-location-dot text-blue-500 text-[10px]"></i>
-                                <span class="text-xs font-semibold truncate">${safeArea}<span class="hidden sm:inline"> · ${safeLocation}</span></span>
+                        <div class="p-3 sm:p-4 flex flex-col flex-1 gap-1.5 bg-white dark:bg-slate-900">
+                            <div class="flex flex-wrap items-center gap-1">
+                                <span class="vh-furnishing-badge px-2 py-0.5 rounded-md border text-[9px] sm:text-[10px] font-extrabold uppercase tracking-tight ${furnishClass}">${safeFurnishingLabel}</span>
+                                <span class="px-2 py-0.5 rounded-md border border-violet-200 bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300 dark:border-violet-800 text-[9px] sm:text-[10px] font-extrabold">${tenantBadge}</span>
                             </div>
-                            <div class="vh-inline-metadata"><span><i class="fa-solid fa-wallet"></i> Deposit ₹${p.deposit.toLocaleString('en-IN')}</span><span><i class="fa-regular fa-building"></i> ${safeType}</span></div>
+                            <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug">${safeTitle}</h3>
+                            <div class="flex items-start gap-1 text-slate-500 dark:text-slate-400 mt-auto pt-1">
+                                <i class="fas fa-location-dot text-blue-500 text-[10px] mt-0.5 shrink-0"></i>
+                                <span class="text-[10px] sm:text-xs font-semibold leading-snug line-clamp-2">${safeArea}${safeLocation ? ' · ' + safeLocation : ''}</span>
+                            </div>
                         </div>
                     </div>`;
             }).join('');
+            startCardImageAutoCycle();
         }
 
         window.addEventListener('DOMContentLoaded', () => {

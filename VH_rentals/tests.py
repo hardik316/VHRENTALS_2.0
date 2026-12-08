@@ -59,11 +59,14 @@ class RentalsRegressionTests(TestCase):
         cls.owner_profile = Owner.objects.create(user=cls.owner_user, name='Landlord', phone='9000011111')
         cls.owner_profile.properties.add(cls.prop)
 
-    def test_public_browse_and_detail_without_login(self):
+    def test_public_browse_and_detail_requires_login(self):
         index = self.client.get(reverse('home'))
         self.assertEqual(index.status_code, 200)
         self.assertContains(index, 'Find your next place')
         self.assertContains(index, '1BHK in Ghatlodia')
+        anon_details = self.client.get(reverse('property_detail', args=[self.prop.pk]))
+        self.assertEqual(anon_details.status_code, 302)
+        self.client.force_login(self.customer_user)
         details = self.client.get(reverse('property_detail', args=[self.prop.pk]))
         self.assertEqual(details.status_code, 200)
         self.assertContains(details, 'Naranpura')
@@ -92,7 +95,7 @@ class RentalsRegressionTests(TestCase):
         self.assertEqual(new.review_status, 'PENDING')
         self.assertNotContains(self.client.get(reverse('home')), '2BHK in Science City')
         self.client.logout()
-        self.assertEqual(self.client.get(reverse('property_detail', args=[pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('property_detail', args=[pk])).status_code, 302)
         self.client.force_login(self.admin)
         self.assertEqual(self.client.post(reverse('review_property', args=[pk]), {'action': 'APPROVED'}).status_code, 302)
         self.assertContains(self.client.get(reverse('home')), '2BHK in Science City')
@@ -239,6 +242,11 @@ class MapLinkAndUnifiedFormTests(TestCase):
         listing = Property.objects.get(property_name='2BHK in Science City')
         self.assertEqual(listing.location_link, url)
         self.client.logout()
+        self.assertEqual(self.client.get(reverse('property_detail', args=[listing.pk])).status_code, 302)
+        listing.review_status = 'APPROVED'
+        listing.save(update_fields=['review_status'])
+        renter = User.objects.create_user('maprenter', password='StrongPass!234')
+        self.client.force_login(renter)
         self.assertContains(self.client.get(reverse('property_detail', args=[listing.pk])), url)
 
     def test_external_or_insecure_map_link_rejected(self):
@@ -278,3 +286,151 @@ class ApprovalWorkflowTests(TestCase):
 
     def test_agent_page_is_available(self):
         self.assertContains(self.client.get(reverse('vh_agent')), 'Coming soon')
+
+
+class CRMAndActiveToggleTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser('crmadmin', 'crm@example.com', 'StrongPass!234')
+        self.prop = Property.objects.create(
+            property_name='2BHK Orchid', project_name='Goyal Orchid', area='Thaltej',
+            location='Science City Road', price=Decimal('24000'), deposit=Decimal('48000'),
+            brokerage='0', type='FULL', building_type='FLAT', description='Spacious flat',
+        )
+
+    def test_toggle_property_active_hides_from_public(self):
+        self.assertContains(self.client.get(reverse('home')), '2BHK Orchid')
+        self.client.force_login(self.admin)
+        res = self.client.post(reverse('toggle_property_active', args=[self.prop.pk]))
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json()['is_active'])
+        self.assertNotContains(self.client.get(reverse('home')), '2BHK Orchid')
+
+    def test_add_area_and_customer_crm_fields(self):
+        self.client.force_login(self.admin)
+        area_res = self.client.post(reverse('add_area'), json.dumps({'name': 'Prahlad Nagar'}), content_type='application/json')
+        self.assertEqual(area_res.status_code, 200)
+        self.assertEqual(area_res.json()['name'], 'Prahlad Nagar')
+
+        cust_res = self.client.post(reverse('customer_dashboard'), {
+            'phone': '+91 987654321099',
+            'name': 'Kiran Patel',
+            'area': 'Prahlad Nagar',
+            'bhk': '2.5',
+            'budget': '20-25 k',
+            'source': 'INSTA',
+            'liked_properties': [self.prop.pk],
+        })
+        self.assertEqual(cust_res.status_code, 302)
+        c = Customer.objects.get(name='Kiran Patel')
+        self.assertEqual(c.phone, '+91 987654321099')
+        self.assertEqual(c.bhk, '2.5')
+        self.assertEqual(c.source, 'INSTA')
+        self.assertTrue(c.liked_properties.filter(pk=self.prop.pk).exists())
+
+    def test_owner_crm_numeric_phone_and_link(self):
+        self.client.force_login(self.admin)
+        res = self.client.post(reverse('owner_dashboard'), {
+            'phone': '919988776655',
+            'name': 'Ramesh Bhai',
+            'address': 'Plot 12, Thaltej',
+            'project_name': 'Goyal Orchid',
+            'description': 'Direct owner',
+            'properties': [self.prop.pk],
+        })
+        self.assertEqual(res.status_code, 302)
+        o = Owner.objects.get(name='Ramesh Bhai')
+        self.assertEqual(o.phone, '919988776655')
+        self.assertTrue(o.properties.filter(pk=self.prop.pk).exists())
+
+
+class VH3RefinementTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._temp_media = TemporaryDirectory()
+        cls._media_override = override_settings(MEDIA_ROOT=cls._temp_media.name)
+        cls._media_override.enable()
+        try:
+            super().setUpClass()
+        except Exception:
+            cls._media_override.disable()
+            cls._temp_media.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            super().tearDownClass()
+        finally:
+            cls._media_override.disable()
+            cls._temp_media.cleanup()
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('vh3admin', 'vh3@example.com', 'StrongPass!234')
+        self.renter = User.objects.create_user('vh3renter', password='StrongPass!234')
+
+    def test_favorite_photo_separate_from_gallery_and_og_preview(self):
+        self.client.force_login(self.admin)
+        gallery_img = SimpleUploadedFile('gallery.jpg', b'gallery-bytes', content_type='image/jpeg')
+        fav_img = SimpleUploadedFile('promo_fav.jpg', b'fav-bytes', content_type='image/jpeg')
+        res = self.client.post(reverse('save_property'), {
+            **valid_listing(property_name='3BHK Luxury', ac_count='2', has_gas_line='on', has_wifi='on', property_floor='4', parking_type='BOTH'),
+            'files': gallery_img,
+            'favorite_photo': fav_img,
+        })
+        self.assertEqual(res.status_code, 200, res.content)
+        prop = Property.objects.get(pk=res.json()['property_id'])
+        self.assertEqual(prop.media.count(), 1)
+        self.assertTrue(bool(prop.favorite_photo))
+        self.assertIn('promo_fav', prop.get_share_photo_url())
+        self.assertEqual(prop.get_amenity_count(), 5)
+
+        # Public preview exposes OG image (favorite photo) without login
+        self.client.logout()
+        prev = self.client.get(reverse('property_preview', args=[prop.pk]))
+        self.assertEqual(prev.status_code, 200)
+        self.assertContains(prev, 'promo_fav')
+        self.assertContains(prev, 'og:image')
+
+        # Detail page requires login and shows Amenities (3) without Floor/Parking in amenities
+        self.client.force_login(self.renter)
+        detail = self.client.get(reverse('property_detail', args=[prop.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, 'Amenities (5)')
+
+        # Removing favorite photo preserves gallery
+        self.client.force_login(self.admin)
+        res2 = self.client.post(reverse('save_property'), {
+            **valid_listing(property_id=str(prop.pk), property_name='3BHK Luxury', remove_favorite_photo='1'),
+        })
+        self.assertEqual(res2.status_code, 200)
+        prop.refresh_from_db()
+        self.assertFalse(bool(prop.favorite_photo))
+        self.assertEqual(prop.media.count(), 1)
+
+    def test_customer_m2m_areas_and_multi_bhk(self):
+        self.client.force_login(self.admin)
+        res = self.client.post(reverse('customer_dashboard'), {
+            'phone': '+91 9988776655',
+            'name': 'Multi Area User',
+            'area_names': ['Ghatlodiya', 'Satellite'],
+            'bhk': ['2', '2.5'],
+            'furnishing_type': 'KITCHEN_FIXED',
+        })
+        self.assertEqual(res.status_code, 302)
+        c = Customer.objects.get(name='Multi Area User')
+        self.assertEqual(list(c.areas.order_by('name').values_list('name', flat=True)), ['Ghatlodiya', 'Satellite'])
+        self.assertEqual(c.get_bhk_labels(), '2 BHK, 2.5 BHK')
+        self.assertEqual(c.get_furnishing_type_display(), 'Kitchen Fixed')
+        filtered = self.client.get(reverse('customer_dashboard'), {'bhk': '2.5', 'area': 'Satellite'})
+        self.assertContains(filtered, 'Multi Area User')
+
+    def test_area_search_endpoint(self):
+        from .models import Area
+        Area.objects.get_or_create(name='Ghatlodia')
+        Area.objects.get_or_create(name='Satellite')
+        self.client.force_login(self.admin)
+        res = self.client.get(reverse('search_areas'), {'q': 'gha'})
+        self.assertEqual(res.status_code, 200)
+        names = [r['name'] for r in res.json()['results']]
+        self.assertIn('Ghatlodia', names)
+        self.assertNotIn('Satellite', names)

@@ -6,7 +6,10 @@ urlpatterns = [
     path('vh-agent/', views.vh_agent, name='vh_agent'),
     path('api/properties/search/', views.public_property_search, name='public_property_search'),
     path('property/<int:pk>/', views.property_detail, name='property_detail'),
+    path('property/<int:pk>/preview/', views.property_preview, name='property_preview'),
     path('profile/', views.profile_view, name='profile'),
+    path('api/areas/add/', views.add_area, name='add_area'),
+    path('admn/api/areas/search/', views.search_areas, name='search_areas'),
 
     # Owner / Agent Portal Routes
     path('owner/', views.owner_index, name='owner_index'),
@@ -29,6 +32,8 @@ urlpatterns = [
     path('admn/', views.admin_dashboard, name='admin_dashboard'),
     path('admn/property/new/', views.admin_add_property, name='admin_add_property'),
     path('admn/property/<int:pk>/edit/', views.admin_edit_property, name='admin_edit_property'),
+    path('admn/property/<int:pk>/toggle-active/', views.toggle_property_active, name='toggle_property_active'),
+    path('admn/property/<int:pk>/link-owner/', views.link_property_owner, name='link_property_owner'),
     path('admn/save/', views.save_property, name='save_property'),
     path('admn/review/<int:pk>/', views.review_property, name='review_property'),
     path('admn/delete/<int:pk>/', views.delete_property, name='delete_property'),
@@ -38,10 +43,14 @@ urlpatterns = [
     # Customer & Owner CRM Routes
     path('admn/customers/', views.customer_dashboard, name='customer_dashboard'),
     path('admn/customers/delete/<int:pk>/', views.delete_customer, name='delete_customer'),
+    path('admn/customers/<int:pk>/toggle-active/', views.toggle_customer_active, name='toggle_customer_active'),
+    path('admn/customers/<int:pk>/liked-properties/', views.update_customer_liked_properties, name='update_customer_liked_properties'),
     path('admn/customers/demo-csv/', views.customer_demo_csv, name='customer_demo_csv'),
     path('admn/customers/export-csv/', views.export_customers_csv, name='export_customers_csv'),
     path('admn/owners/', views.owner_dashboard, name='owner_dashboard'),
     path('admn/owners/delete/<int:pk>/', views.delete_owner, name='delete_owner'),
+    path('admn/owners/<int:pk>/toggle-active/', views.toggle_owner_active, name='toggle_owner_active'),
+    path('admn/owners/<int:pk>/properties/', views.update_owner_properties, name='update_owner_properties'),
     path('admn/owners/demo-csv/', views.owner_demo_csv, name='owner_demo_csv'),
     path('admn/owners/export-csv/', views.export_owners_csv, name='export_owners_csv'),
 

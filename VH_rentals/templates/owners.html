@@ -6,6 +6,65 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Owners | Admin Panel</title>
     <script src="https://cdn.jsdelivr.net/npm/tailwindcss-cdn@3.4.10/tailwindcss.js"></script>
+<script>
+function toggleExpandCell(btn) {
+    const target = btn.parentElement.querySelector('.js-expand-target');
+    const icon = btn.querySelector('i');
+    if (!target) return;
+    const isExpanded = btn.getAttribute('aria-expanded') === 'true';
+    target.classList.toggle('line-clamp-2', isExpanded);
+    btn.setAttribute('aria-expanded', String(!isExpanded));
+    if (icon) icon.classList.toggle('rotate-180', !isExpanded);
+}
+
+function initTablePan(shellId) {
+    const shell = document.getElementById(shellId);
+    if (!shell) return;
+    const wrap = shell.querySelector('.vh-crm-table-wrap');
+    if (!wrap || wrap.dataset.panBound === '1') return;
+    wrap.dataset.panBound = '1';
+
+    wrap.addEventListener('wheel', e => {
+        if (e.shiftKey && e.deltaY !== 0) {
+            wrap.scrollLeft += e.deltaY;
+            e.preventDefault();
+        }
+    }, { passive: false });
+
+    let isDown = false, moved = false, startX = 0, startY = 0, scrollL = 0, scrollT = 0;
+    wrap.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        if (e.target.closest('a, button, input, select, textarea, label, th')) return;
+        const sel = window.getSelection ? window.getSelection().toString() : '';
+        if (sel) return;
+        isDown = true; moved = false;
+        startX = e.clientX; startY = e.clientY;
+        scrollL = wrap.scrollLeft; scrollT = wrap.scrollTop;
+    });
+    window.addEventListener('pointerup', () => {
+        if (!isDown) return;
+        isDown = false;
+        wrap.classList.remove('is-dragging');
+    });
+    wrap.addEventListener('pointermove', e => {
+        if (!isDown || e.pointerType !== 'mouse') return;
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (!moved && Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        moved = true;
+        wrap.classList.add('is-dragging');
+        wrap.scrollLeft = scrollL - dx;
+        wrap.scrollTop = scrollT - dy;
+    });
+    wrap.addEventListener('click', e => {
+        if (moved) {
+            e.preventDefault();
+            e.stopPropagation();
+            moved = false;
+        }
+    }, true);
+}
+document.addEventListener('DOMContentLoaded', () => initTablePan('owner-table-shell'));
+</script>
     <script>
         if (!window.tailwind) {
             var s = document.createElement('script');
@@ -17,14 +76,47 @@
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
         body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; }
+        .crm-table th, .crm-table td { border: 1px solid #0f172a; }
     </style>
     <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+<style id="vh-crm-layout-critical">
+html,body {max-width:100%!important;overflow-x:hidden!important}
+.crm-layout {display:flex!important;width:100%!important;max-width:100%!important;min-width:0!important}
+.crm-layout>.crm-main {flex:1 1 0%!important;width:0!important;min-width:0!important;max-width:100%!important;overflow-x:hidden!important}
+.crm-main>* {min-width:0!important;max-width:100%!important;box-sizing:border-box}
+.vh-crm-table-shell {width:100%!important;max-width:100%!important;min-width:0!important;overflow:hidden!important;box-sizing:border-box}
+.vh-crm-table-wrap {display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;max-height:65vh!important;overflow-x:auto!important;overflow-y:auto!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#8795aa #e9eef5;overscroll-behavior-x:contain}
+.vh-crm-table-wrap>table {width:max-content!important;min-width:100%!important;max-width:none!important;table-layout:auto!important}
+.vh-crm-table-wrap thead th {position:sticky;top:0;z-index:4}
+@media(min-width:1024px){html.vh-sidebar-collapsed #admin-sidebar {display:none!important;width:0!important;flex:none!important}html.vh-sidebar-collapsed .crm-layout>.crm-main {flex:1 1 100%!important;width:100%!important}}
+</style>
 </head>
 <body class="vh-ui vh-crm vh-owners text-slate-800 antialiased">
 
+<div id="toast-container" class="fixed top-4 right-4 z-[120] flex flex-col gap-2 pointer-events-none"></div>
 <div id="mobile-drawer-overlay" onclick="toggleAdminDrawer(false)" class="fixed inset-0 bg-slate-900/60 z-[70] hidden lg:hidden"></div>
 
-<div class="flex min-h-screen">
+<!-- Quick Link Property Modal -->
+<div id="owner-prop-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl p-6 max-w-md w-full border border-slate-200 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between">
+            <h3 class="text-base font-extrabold text-slate-800">Link Property to Owner</h3>
+            <button type="button" onclick="closeOwnerPropModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+        </div>
+        <input type="hidden" id="owner-prop-owner-id">
+        <input type="text" id="owner-prop-search" oninput="filterOwnerModalProps(this.value)" placeholder="Search property..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+        <div class="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+            {% for p in properties %}
+                <button type="button" onclick="linkOwnerPropAjax({{ p.id }})" data-title="{{ p.property_name|lower }} {{ p.area|lower }}" class="owner-modal-opt w-full text-left px-3.5 py-2.5 hover:bg-indigo-50 text-xs font-semibold flex justify-between items-center gap-2">
+                    <span class="truncate">{{ p.property_name }} ({{ p.area }})</span>
+                    <span class="text-indigo-600 font-bold shrink-0">₹{{ p.price|floatformat:0 }}</span>
+                </button>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<div class="flex min-h-screen w-full max-w-full crm-layout">
     <!-- Sidebar -->
     <aside id="admin-sidebar" class="fixed inset-y-0 left-0 z-[80] w-64 bg-slate-900 text-white flex flex-col transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-300">
         <div class="p-6 flex items-center justify-between">
@@ -50,19 +142,19 @@
     </aside>
 
     <!-- Main Content -->
-    <main class="flex-1 flex flex-col min-w-0">
-        <header class="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8 gap-2">
+    <main class="flex-1 flex flex-col min-w-0 max-w-full crm-main">
+        <header class="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-6 gap-2">
             <div class="flex items-center gap-3">
-                <button onclick="toggleAdminDrawer(true)" class="lg:hidden w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700"><i class="fa-solid fa-bars"></i></button>
-                <h1 class="text-base sm:text-xl font-extrabold text-slate-800">Owner Management</h1>
+                <button onclick="toggleAdminDrawer(true)" class="lg:hidden w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700" aria-label="Open admin navigation"><i class="fa-solid fa-bars"></i></button>
+                    <button type="button" onclick="toggleDesktopSidebar()" id="desktop-sidebar-toggle" class="hidden lg:inline-flex w-10 h-10 rounded-xl bg-slate-100 hover:bg-indigo-50 items-center justify-center text-slate-700" title="Open/close AdminPortal navigation" aria-label="Open/close AdminPortal navigation" aria-expanded="true"><i class="fa-solid fa-bars"></i></button>
+                <h1 class="text-base sm:text-xl font-extrabold text-slate-800 truncate">Owner CRM</h1>
             </div>
             <div class="flex items-center gap-2">
-                <a href="{% url 'owner_demo_csv' %}" class="border border-slate-200 bg-white text-slate-700 px-3 py-2 rounded-xl text-xs font-bold hover:bg-slate-50 flex items-center gap-1.5"><i class="fa-solid fa-file-csv"></i><span class="hidden sm:inline">Demo CSV</span></a>
                 <a href="{% url 'export_owners_csv' %}?{{ request.GET.urlencode }}" class="border border-slate-200 bg-white text-slate-700 px-3 py-2 rounded-xl text-xs font-bold hover:bg-slate-50 flex items-center gap-1.5"><i class="fa-solid fa-download"></i><span class="hidden sm:inline">Export</span></a>
             </div>
         </header>
 
-        <div class="flex-1 p-4 sm:p-6 lg:p-8 space-y-5">
+        <div class="flex-1 min-w-0 max-w-full p-3 sm:p-5 lg:p-6 space-y-4">
             {% if messages %}
                 {% for message in messages %}
                 <div class="px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 {% if message.tags == 'error' %}bg-rose-50 text-rose-700 border border-rose-200{% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
@@ -72,203 +164,194 @@
                 {% endfor %}
             {% endif %}
 
-            <!-- Compact CRM workspace: show one action at a time. -->
-            <details id="crm-editor" class="vh-crm-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6" {% if edit_owner %}open{% endif %}>
+            <!-- Add / Edit Owner Form -->
+            <details id="crm-editor" class="vh-crm-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5" {% if edit_owner %}open{% endif %}>
                 <summary class="vh-crm-summary flex items-center justify-between gap-3 cursor-pointer list-none">
-                    <span class="flex items-center gap-3"><span class="vh-summary-icon"><i class="fa-solid fa-user-plus"></i></span><span><strong class="block text-sm font-extrabold">{% if edit_owner %}Edit Owner{% else %}Add Owner{% endif %}</strong><small class="text-xs text-slate-500">{% if edit_owner %}Update details and save{% else %}Open the form when you need a new record{% endif %}</small></span></span>
+                    <span class="flex items-center gap-3"><span class="vh-summary-icon"><i class="fa-solid fa-user-plus"></i></span><span><strong class="block text-sm font-extrabold">{% if edit_owner %}Edit Owner{% else %}Add Owner{% endif %}</strong><small class="text-xs text-slate-500">{% if edit_owner %}Update details and save{% else %}Open to add a new owner{% endif %}</small></span></span>
                     <i class="fa-solid fa-chevron-down vh-summary-chevron text-slate-400"></i>
                 </summary>
-                <div class="vh-crm-editor-content pt-5">
-                <form method="POST" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div class="vh-crm-editor-content pt-4">
+                <form method="POST" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {% csrf_token %}
                     <input type="hidden" name="owner_id" value="{{ edit_owner.id|default:'' }}">
                     <div>
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Number *</label>
-                        <input name="phone" required maxlength="13" pattern="(\+91)?[0-9]{10}" value="{{ edit_owner.phone|default:'' }}" placeholder="9876543210" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Number * (Digits Only)</label>
+                        <input name="phone" required maxlength="20" pattern="[0-9]+" inputmode="numeric" value="{{ edit_owner.phone|default:'' }}" placeholder="9876543210" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-xs sm:text-sm">
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Name</label>
-                        <input name="name" value="{{ edit_owner.name|default:'' }}" placeholder="Owner name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <input name="name" value="{{ edit_owner.name|default:'' }}" placeholder="Owner name" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-xs sm:text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Address</label>
+                        <input name="address" value="{{ edit_owner.address|default:'' }}" placeholder="Property / owner address" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Project Name</label>
+                        <input name="project_name" value="{{ edit_owner.project_name|default:'' }}" placeholder="Project / Society name" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Location Link</label>
-                        <input type="url" name="location_link" value="{{ edit_owner.location_link|default:'' }}" placeholder="https://maps.google.com/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
+                        <input type="url" name="location_link" value="{{ edit_owner.location_link|default:'' }}" placeholder="https://maps.google.com/..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">BHK Type</label>
-                        <select name="bhk_type" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
-                            <option value="">Select</option>
-                            {% for value,label in bhk_choices %}
-                                <option value="{{ value }}" {% if edit_owner.bhk_type == value %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Contacted At</label>
+                        <input type="date" name="last_contacted" value="{% if edit_owner %}{{ edit_owner.last_contacted|date:'Y-m-d' }}{% else %}{{ today_str }}{% endif %}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Last Contacted</label>
-                        <input type="date" name="last_contacted" value="{{ edit_owner.last_contacted|date:'Y-m-d' }}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-sm">
-                    </div>
-                    <div class="sm:col-span-2 lg:col-span-4">
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Link to registered account (optional)</label>
-                        <select name="linked_user" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm">
-                            <option value="">CRM contact only — no account linked</option>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Link Account (Optional)</label>
+                        <select name="linked_user" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm">
+                            <option value="">CRM contact only</option>
                             {% for account in linked_accounts %}
-                            <option value="{{ account.id }}" {% if edit_owner.user_id == account.id %}selected{% endif %}>{{ account.username }} (User #{{ account.id }})</option>
+                            <option value="{{ account.id }}" {% if edit_owner.user_id == account.id %}selected{% endif %}>{{ account.username }} (#{{ account.id }})</option>
                             {% endfor %}
                         </select>
-                        <p class="mt-1 text-xs text-slate-400">Only an administrator can link an existing login account to this owner record. Once linked, assigned properties appear in that user's owner dashboard.</p>
                     </div>
-                    <div class="sm:col-span-2 lg:col-span-3">
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Link Properties (Hold Ctrl/Tap to select multiple)</label>
-                        <input type="text" oninput="filterOwnerProperties(this.value)" placeholder="Filter properties list..." class="w-full mb-2 px-3 py-1.5 rounded-lg border border-slate-200 text-xs outline-none">
-                        <select name="properties" id="owner-properties-select" multiple size="4" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none text-xs">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Property Own (Multi-select)</label>
+                        <input type="text" oninput="filterOwnerProperties(this.value)" placeholder="Filter properties..." class="w-full mb-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs outline-none">
+                        <select name="properties" id="owner-properties-select" multiple size="3" class="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
                             {% for property in properties %}
                                 <option value="{{ property.id }}" {% if property.id in selected_property_ids %}selected{% endif %}>{{ property.property_name }} - {{ property.area }}</option>
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="sm:col-span-2 lg:col-span-4 flex justify-end gap-2.5">
-                        {% if edit_owner %}<a href="{% url 'owner_dashboard' %}" class="px-5 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-sm">Cancel</a>{% endif %}
-                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-sm hover:bg-indigo-700"><i class="fa-solid fa-floppy-disk mr-1.5"></i>Save Owner</button>
+                    <div class="sm:col-span-2 lg:col-span-4">
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Description</label>
+                        <textarea name="description" rows="2" placeholder="Owner notes, terms..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">{{ edit_owner.description|default:'' }}</textarea>
+                    </div>
+                    <div class="sm:col-span-2 lg:col-span-4 flex justify-end gap-2">
+                        {% if edit_owner %}<a href="{% url 'owner_dashboard' %}" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Cancel</a>{% endif %}
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs sm:text-sm hover:bg-indigo-700"><i class="fa-solid fa-floppy-disk mr-1.5"></i>Save Owner</button>
                     </div>
                 </form>
                 </div>
             </details>
 
-            <!-- CSV Import -->
-            <details class="vh-crm-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
-                <summary class="vh-crm-summary cursor-pointer list-none flex items-center justify-between"><span class="text-sm font-extrabold"><i class="fa-solid fa-file-arrow-up mr-2 text-indigo-600"></i>Import CSV records</span><i class="fa-solid fa-chevron-down vh-summary-chevron text-slate-400"></i></summary>
-                <form method="POST" enctype="multipart/form-data" class="flex flex-col sm:flex-row sm:items-center gap-3 mt-4">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="import_csv">
-                    <input type="file" name="csv_file" accept=".csv" required class="text-xs sm:text-sm w-full sm:w-auto">
-                    <button type="submit" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-bold shrink-0"><i class="fa-solid fa-upload mr-1.5"></i>Import CSV</button>
+            <!-- Filters & Table -->
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 sm:p-5 space-y-4 min-w-0 w-full max-w-full">
+                <form method="GET" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end">
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Search</label><input name="q" value="{{ filters.q }}" placeholder="Search..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Number</label><input name="phone" value="{{ filters.phone }}" placeholder="Number" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Name</label><input name="name" value="{{ filters.name }}" placeholder="Name" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Contacted At</label><input type="date" name="last_contacted" value="{{ filters.last_contacted }}" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs"></div>
+                    <div><label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Property</label><select name="property" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"><option value="">All</option>{% for property in properties %}<option value="{{ property.id }}" {% if filters.property == property.id|stringformat:'s' %}selected{% endif %}>{{ property.property_name }}</option>{% endfor %}</select></div>
+                    <div class="flex gap-2 justify-end">
+                        <a href="{% url 'owner_dashboard' %}" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Clear</a>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs"><i class="fa-solid fa-filter mr-1"></i>Filter</button>
+                    </div>
                 </form>
-            </details>
 
-            <!-- Filters & List -->
-            <section class="vh-crm-results bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-5">
-                <div class="vh-crm-toolbar flex flex-wrap items-center justify-between gap-2">
-                    <div><h2 class="text-base font-extrabold">Owners</h2><p class="text-xs text-slate-500">Search and manage your saved contacts</p></div>
-                    <form method="GET" class="flex gap-2 w-full sm:w-auto"><input name="q" value="{{ filters.q }}" placeholder="Search name or number" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-sm"><button class="vh-primary-action px-4 rounded-xl text-xs font-bold" aria-label="Search"><i class="fa-solid fa-search"></i></button></form>
-                </div>
-                <details class="vh-crm-advanced" {% if request.GET.phone or request.GET.name or request.GET.area or request.GET.tenant_type or request.GET.bhk or request.GET.property or request.GET.location_link %}open{% endif %}>
-                    <summary class="vh-crm-summary cursor-pointer list-none text-xs font-bold text-indigo-600 flex items-center gap-2 mb-3"><i class="fa-solid fa-sliders"></i> Advanced filters <i class="fa-solid fa-chevron-down vh-summary-chevron"></i></summary>
-                <form method="GET" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
-                    <input name="q" value="{{ filters.q }}" placeholder="Search all..." class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <input name="phone" value="{{ filters.phone }}" placeholder="Number" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <input name="name" value="{{ filters.name }}" placeholder="Name" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <input name="location_link" value="{{ filters.location_link }}" placeholder="Location link" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <select name="bhk_type" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"><option value="">BHK</option>{% for value,label in bhk_choices %}<option value="{{ value }}" {% if filters.bhk_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-                    <input type="date" name="last_contacted" value="{{ filters.last_contacted }}" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm">
-                    <select name="property" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"><option value="">Property</option>{% for property in properties %}<option value="{{ property.id }}" {% if filters.property == property.id|stringformat:'s' %}selected{% endif %}>{{ property.property_name }}</option>{% endfor %}</select>
-                    <select name="per_page" class="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"><option {% if per_page == 10 %}selected{% endif %}>10</option><option {% if per_page == 25 %}selected{% endif %}>25</option><option {% if per_page == 50 %}selected{% endif %}>50</option><option {% if per_page == 100 %}selected{% endif %}>100</option></select>
-                    <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs sm:text-sm">Filter</button>
-                </form>
-                </details>
-
-                <form method="POST">
+                <form method="POST" class="min-w-0 w-full">
                     {% csrf_token %}
                     <input type="hidden" name="action" value="delete_selected">
                     <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
-                        <p class="text-xs sm:text-sm font-semibold text-slate-500">{{ page_obj.paginator.count }} owner(s) total (CRM + Users who posted properties)</p>
+                        <p class="text-xs font-semibold text-slate-500">{{ page_obj.paginator.count }} owner(s) total</p>
                         <button type="submit" class="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold" onclick="return confirm('Delete selected owners?')"><i class="fa-solid fa-trash mr-1.5"></i>Delete Selected</button>
                     </div>
 
-                    <!-- Mobile Card View -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
-                        {% for owner in page_obj %}
-                        <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    <input type="checkbox" name="selected_ids" value="{{ owner.id }}" class="w-4 h-4 accent-indigo-600">
-                                    <div class="min-w-0">
-                                        <p class="font-extrabold text-sm text-slate-800 truncate">
-                                            {{ owner.name|default:'Unnamed' }}
-                                            {% if owner.user %}<span class="ml-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">App User (@{{ owner.user.username }})</span>{% endif %}
-                                        </p>
-                                        <a href="tel:{{ owner.phone }}" class="text-xs font-bold text-emerald-600"><i class="fa-solid fa-phone mr-1"></i>{{ owner.phone|default:'No phone' }}</a>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-1 shrink-0">
-                                    <a href="{% url 'owner_dashboard' %}?edit={{ owner.id }}" class="w-8 h-8 rounded-lg bg-white border border-slate-200 text-indigo-600 flex items-center justify-center text-xs"><i class="fa-solid fa-pen"></i></a>
-                                    <button type="button" onclick="deleteSingleOwner('{% url 'delete_owner' owner.id %}')" class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-xs"><i class="fa-solid fa-trash"></i></button>
-                                </div>
-                            </div>
-                            <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-                                {% if owner.bhk_type %}<span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700">{{ owner.get_bhk_type_display }}</span>{% endif %}
-                                {% if owner.location_link %}<a href="{{ owner.location_link }}" target="_blank" class="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700"><i class="fa-solid fa-map-location-dot mr-1"></i>Map</a>{% endif %}
-                            </div>
-                            <div class="flex flex-wrap gap-1.5">
-                                {% for property in owner.properties.all %}
-                                    <a href="{% url 'property_detail' property.id %}" class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">{{ property.property_name }}</a>
-                                {% empty %}
-                                    <span class="text-slate-400 text-xs">No property linked</span>
-                                {% endfor %}
-                            </div>
-                            {% if owner.last_contacted %}<p class="text-[11px] text-slate-400">Last contacted: {{ owner.last_contacted }}</p>{% endif %}
-                        </div>
-                        {% empty %}
-                        <p class="col-span-full text-center text-slate-400 text-sm py-8">No owners found.</p>
-                        {% endfor %}
-                    </div>
-
-                    <!-- Desktop Table View -->
-                    <div class="hidden md:block overflow-x-auto">
-                        <table class="w-full text-left border-collapse">
+                    <!-- Slidable Table (Mobile & Desktop) -->
+                    <div class="vh-crm-table-shell shadow-sm" id="owner-table-shell">
+                        <div class="vh-crm-table-wrap" tabindex="0">
+                        <table class="crm-table vh-crm-table w-full text-left border-collapse text-xs">
                             <thead>
-                                <tr class="bg-slate-50 border-y border-slate-200">
-                                    <th class="px-4 py-3"><input type="checkbox" onclick="toggleAll(this)"></th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Number</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Name / Source</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Location</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">BHK</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Properties</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase">Last Contacted</th>
-                                    <th class="px-4 py-3 text-xs font-bold text-slate-500 uppercase text-right">Actions</th>
+                                <tr class="bg-gradient-to-r from-indigo-700 via-blue-700 to-indigo-800 text-white">
+                                    <th class="px-3 py-3 text-center"><input type="checkbox" onclick="toggleAll(this)"></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('name')">Owner <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('address')">Address <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('project_name')">Project Name <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase">Description</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase" onclick="sortTable('last_contacted')">Contacted At <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase">Property Own</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase text-center">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-100">
+                            <tbody>
                                 {% for owner in page_obj %}
-                                <tr class="hover:bg-slate-50">
-                                    <td class="px-4 py-4"><input type="checkbox" name="selected_ids" value="{{ owner.id }}"></td>
-                                    <td class="px-4 py-4 font-semibold"><a href="tel:{{ owner.phone }}" class="text-emerald-600 hover:text-emerald-700"><i class="fa-solid fa-phone mr-1.5"></i>{{ owner.phone|default:'-' }}</a></td>
-                                    <td class="px-4 py-4">
-                                        <span class="font-semibold">{{ owner.name|default:'-' }}</span>
-                                        {% if owner.user %}
-                                            <span class="ml-1.5 px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">App User (@{{ owner.user.username }})</span>
-                                        {% else %}
-                                            <span class="ml-1.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">CRM</span>
-                                        {% endif %}
-                                    </td>
-                                    <td class="px-4 py-4 text-xs">{% if owner.location_link %}<a href="{{ owner.location_link }}" target="_blank" class="text-indigo-600 hover:underline font-bold"><i class="fa-solid fa-map-location-dot mr-1"></i>Open</a>{% else %}-{% endif %}</td>
-                                    <td class="px-4 py-4 text-xs">{{ owner.get_bhk_type_display|default:'-' }}</td>
-                                    <td class="px-4 py-4">
-                                        <div class="flex flex-wrap gap-1.5">
-                                            {% for property in owner.properties.all %}
-                                                <a href="{% url 'property_detail' property.id %}" class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100">{{ property.property_name }}</a>
-                                            {% empty %}
-                                                <span class="text-slate-400 text-xs">No property linked</span>
-                                            {% endfor %}
+                                <tr id="owner-row-{{ owner.id }}" class="transition-colors {% if not owner.is_active %}bg-rose-100/90 hover:bg-rose-100{% else %}odd:bg-white even:bg-slate-50/70 hover:bg-indigo-50/50{% endif %}">
+                                    <td class="px-3 py-2.5 text-center align-top"><input type="checkbox" name="selected_ids" value="{{ owner.id }}"></td>
+
+                                    <!-- Owner: WhatsApp + Name + Call number below -->
+                                    <td class="px-3 py-2.5 align-top min-w-[160px] whitespace-nowrap">
+                                        <div class="flex items-center gap-2">
+                                            <a href="https://wa.me/{% if owner.phone|length == 10 %}91{{ owner.phone }}{% else %}{{ owner.phone }}{% endif %}" target="_blank" rel="noopener noreferrer" class="w-7 h-7 rounded-lg bg-[#25D366]/15 text-[#25D366] hover:bg-[#25D366] hover:text-white flex items-center justify-center shrink-0 transition-colors" title="WhatsApp Owner">
+                                                <i class="fa-brands fa-whatsapp text-sm"></i>
+                                            </a>
+                                            <div class="min-w-0">
+                                                <span class="font-extrabold text-slate-900 block truncate">{{ owner.name|default:'Unnamed' }}</span>
+                                                <a href="tel:{{ owner.phone }}" class="text-[11px] font-bold text-blue-600 hover:underline block"><i class="fa-solid fa-phone mr-1 text-[9px]"></i>{{ owner.phone|default:'-' }}</a>
+                                            </div>
                                         </div>
                                     </td>
-                                    <td class="px-4 py-4 text-xs">{{ owner.last_contacted|default:'-' }}</td>
-                                    <td class="px-4 py-4 text-right whitespace-nowrap">
-                                        <a href="{% url 'owner_dashboard' %}?edit={{ owner.id }}" class="inline-flex w-9 h-9 items-center justify-center rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"><i class="fa-solid fa-pen-to-square"></i></a>
-                                        <button type="button" onclick="deleteSingleOwner('{% url 'delete_owner' owner.id %}')" class="w-9 h-9 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash"></i></button>
+
+                                    <!-- Address (clickable if location_link) + Copy Icon -->
+                                    <td class="px-3 py-2.5 align-top min-w-[170px] max-w-[230px] whitespace-normal break-words">
+                                        <div class="flex items-start justify-between gap-1.5">
+                                            <div class="min-w-0">
+                                                {% if owner.location_link %}
+                                                    <a href="{{ owner.location_link }}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline font-semibold inline-flex items-start gap-1">
+                                                        <i class="fa-solid fa-location-dot mt-0.5 shrink-0"></i>
+                                                        <span>{{ owner.address|default:owner.location_link }}</span>
+                                                    </a>
+                                                {% else %}
+                                                    <span>{{ owner.address|default:'-' }}</span>
+                                                {% endif %}
+                                            </div>
+                                            {% if owner.address or owner.location_link %}
+                                                <button type="button" onclick="copyAddressLink('{{ owner.address|escapejs }}', '{{ owner.location_link|escapejs }}')" class="w-6 h-6 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 flex items-center justify-center shrink-0" title="Copy Address & Link">
+                                                    <i class="fa-regular fa-copy text-[11px]"></i>
+                                                </button>
+                                            {% endif %}
+                                        </div>
+                                    </td>
+
+                                    <!-- Project Name -->
+                                    <td class="px-3 py-2.5 align-top min-w-[120px] whitespace-normal break-words font-semibold">{{ owner.project_name|default:'-' }}</td>
+
+                                    <!-- Description -->
+                                    <td class="px-2.5 py-2 align-top min-w-[150px] max-w-[220px] whitespace-normal break-words text-[11px] text-slate-600"><div class="flex items-start justify-between gap-1"><span class="js-expand-target line-clamp-2">{{ owner.description|default:'-' }}</span><button type="button" onclick="toggleExpandCell(this)" aria-expanded="false" class="w-5 h-5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 flex items-center justify-center shrink-0" title="Expand"><i class="fa-solid fa-chevron-down text-[9px] transition-transform"></i></button></div></td>
+
+                                    <!-- Contacted At -->
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap text-[11px]">{{ owner.last_contacted|date:"d M Y"|default:'-' }}</td>
+
+                                    <!-- Property Own list with cross to unlink + plus to link -->
+                                    <td class="px-3 py-2.5 align-top min-w-[180px]" id="owner-props-{{ owner.id }}">
+                                        <div class="flex flex-wrap gap-1 items-center">
+                                            {% for property in owner.properties.all %}
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold">
+                                                    <a href="{% url 'property_detail' property.id %}" target="_blank" class="hover:underline">{{ property.property_name }}</a>
+                                                    <button type="button" onclick="unlinkOwnerPropAjax({{ owner.id }}, {{ property.id }})" class="text-rose-500 hover:text-rose-700 ml-0.5 font-black" title="Unlink">×</button>
+                                                </span>
+                                            {% endfor %}
+                                            <button type="button" onclick="openOwnerPropModal({{ owner.id }})" class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 hover:bg-indigo-200 flex items-center justify-center text-[10px] font-bold" title="Link Property">
+                                                <i class="fa-solid fa-plus"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+
+                                    <!-- Actions -->
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap text-center">
+                                        <div class="flex items-center justify-center gap-1">
+                                            <button type="button" onclick="toggleOwnerActive({{ owner.id }}, this)" title="{% if owner.is_active %}Deactivate{% else %}Activate{% endif %}"
+                                                class="w-7 h-7 rounded-lg flex items-center justify-center transition-colors {% if owner.is_active %}bg-emerald-100 text-emerald-700 hover:bg-emerald-200{% else %}bg-rose-600 text-white hover:bg-rose-700{% endif %}">
+                                                <i class="fa-solid {% if owner.is_active %}fa-toggle-on{% else %}fa-toggle-off{% endif %} text-xs"></i>
+                                            </button>
+                                            <a href="{% url 'owner_dashboard' %}?edit={{ owner.id }}" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 flex items-center justify-center"><i class="fa-solid fa-pen-to-square"></i></a>
+                                            <button type="button" onclick="deleteOwnerAjax({{ owner.id }})" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-trash"></i></button>
+                                        </div>
                                     </td>
                                 </tr>
                                 {% empty %}
-                                <tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">No owners found.</td></tr>
+                                <tr><td colspan="8" class="px-4 py-8 text-center text-slate-400 font-bold">No owners found.</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>
+                        </div>
                     </div>
                 </form>
 
-                <form id="single-delete-form" method="POST" class="hidden">{% csrf_token %}</form>
-
                 {% if page_obj.has_other_pages %}
-                <div class="flex items-center justify-between pt-4 border-t border-slate-100 text-xs sm:text-sm">
+                <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs sm:text-sm">
                     <span class="text-slate-500 font-semibold">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
                     <div class="flex gap-2">
                         {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}&per_page={{ per_page }}" class="px-3.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 font-bold">Previous</a>{% endif %}
@@ -282,22 +365,155 @@
 </div>
 
 <script>
+const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
 function toggleAdminDrawer(open) {
     const sb = document.getElementById('admin-sidebar'), ov = document.getElementById('mobile-drawer-overlay');
     if (open) { sb.classList.remove('-translate-x-full'); ov.classList.remove('hidden'); }
     else { sb.classList.add('-translate-x-full'); ov.classList.add('hidden'); }
 }
+function showToast(message, type = 'success') {
+    const container = document.getElementById('toast-container'), toast = document.createElement('div');
+    toast.className = 'flex items-center gap-2.5 px-4 py-3 rounded-2xl border bg-white shadow-xl pointer-events-auto text-xs font-bold';
+    const icon = document.createElement('i');
+    icon.className = `fa-solid ${type === 'error' ? 'fa-circle-exclamation text-rose-500' : 'fa-circle-check text-emerald-500'}`;
+    const label = document.createElement('span'); label.textContent = message;
+    toast.append(icon, label);
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
+}
 function toggleAll(source) { document.querySelectorAll('input[name="selected_ids"]').forEach(i => i.checked = source.checked); }
-function deleteSingleOwner(actionUrl) {
-    if (!confirm('Delete this owner?')) return;
-    const f = document.getElementById('single-delete-form');
-    f.action = actionUrl;
-    f.submit();
+function sortTable(field) {
+    const params = new URLSearchParams(window.location.search);
+    const curSort = params.get('sort') || 'id';
+    const curDir = params.get('dir') || 'desc';
+    params.set('sort', field);
+    params.set('dir', (curSort === field && curDir === 'desc') ? 'asc' : 'desc');
+    window.location.search = params.toString();
 }
 function filterOwnerProperties(query) {
     const q = query.toLowerCase().trim(), sel = document.getElementById('owner-properties-select');
     Array.from(sel.options).forEach(opt => { opt.style.display = opt.text.toLowerCase().includes(q) ? '' : 'none'; });
 }
+function copyAddressLink(addr, link) {
+    const text = link ? `Address: ${addr}\nLocation: ${link}` : `${addr}`;
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text);
+    else {
+        const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    }
+    showToast('Copied!');
+}
+
+async function toggleOwnerActive(ownerId, btn) {
+    btn.disabled = true;
+    try {
+        const res = await fetch(`/admn/owners/${ownerId}/toggle-active/`, {
+            method: 'POST', headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const data = await res.json();
+        if (data.status === 'success') {
+            const row = document.getElementById(`owner-row-${ownerId}`);
+            if (data.is_active) {
+                row.classList.remove('bg-rose-100/90', 'hover:bg-rose-100');
+                row.classList.add('bg-white', 'hover:bg-indigo-50/40');
+                btn.className = 'w-7 h-7 rounded-lg flex items-center justify-center transition-colors bg-emerald-100 text-emerald-700 hover:bg-emerald-200';
+                btn.innerHTML = '<i class="fa-solid fa-toggle-on text-xs"></i>';
+                showToast('Owner activated.');
+            } else {
+                row.classList.remove('bg-white', 'hover:bg-indigo-50/40');
+                row.classList.add('bg-rose-100/90', 'hover:bg-rose-100');
+                btn.className = 'w-7 h-7 rounded-lg flex items-center justify-center transition-colors bg-rose-600 text-white hover:bg-rose-700';
+                btn.innerHTML = '<i class="fa-solid fa-toggle-off text-xs"></i>';
+                showToast('Owner deactivated.');
+            }
+        }
+    } finally { btn.disabled = false; }
+}
+
+async function deleteOwnerAjax(ownerId) {
+    if (!confirm('Delete this owner?')) return;
+    const res = await fetch(`/admn/owners/delete/${ownerId}/`, {
+        method: 'POST', headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    if ((await res.json()).status === 'success') {
+        document.getElementById(`owner-row-${ownerId}`)?.remove();
+        showToast('Owner deleted.');
+    }
+}
+
+function openOwnerPropModal(ownerId) {
+    document.getElementById('owner-prop-owner-id').value = ownerId;
+    document.getElementById('owner-prop-search').value = '';
+    filterOwnerModalProps('');
+    const m = document.getElementById('owner-prop-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+}
+function closeOwnerPropModal() {
+    const m = document.getElementById('owner-prop-modal'); m.classList.add('hidden'); m.classList.remove('flex');
+}
+function filterOwnerModalProps(q) {
+    const query = q.toLowerCase().trim();
+    document.querySelectorAll('.owner-modal-opt').forEach(btn => {
+        btn.style.display = btn.dataset.title.includes(query) ? 'flex' : 'none';
+    });
+}
+function renderOwnerPropsCell(ownerId, props) {
+    const cell = document.getElementById(`owner-props-${ownerId}`).querySelector('div');
+    const chips = props.map(p => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-bold"><a href="/property/${p.id}/" target="_blank" class="hover:underline">${p.title}</a><button type="button" onclick="unlinkOwnerPropAjax(${ownerId}, ${p.id})" class="text-rose-500 hover:text-rose-700 ml-0.5 font-black" title="Unlink">×</button></span>`).join('');
+    cell.innerHTML = chips + `<button type="button" onclick="openOwnerPropModal(${ownerId})" class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 hover:bg-indigo-200 flex items-center justify-center text-[10px] font-bold"><i class="fa-solid fa-plus"></i></button>`;
+}
+async function linkOwnerPropAjax(propId) {
+    const ownerId = document.getElementById('owner-prop-owner-id').value;
+    const res = await fetch(`/admn/owners/${ownerId}/properties/`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ action: 'add', property_id: propId })
+    });
+    const data = await res.json();
+    if (data.status === 'success') {
+        renderOwnerPropsCell(ownerId, data.properties);
+        closeOwnerPropModal();
+        showToast('Property linked!');
+    }
+}
+async function unlinkOwnerPropAjax(ownerId, propId) {
+    const res = await fetch(`/admn/owners/${ownerId}/properties/`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        body: JSON.stringify({ action: 'remove', property_id: propId })
+    });
+    const data = await res.json();
+    if (data.status === 'success') {
+        renderOwnerPropsCell(ownerId, data.properties);
+        showToast('Property unlinked.');
+    }
+}
+</script>
+
+<script>
+(function(){
+ const KEY='vh-crm-sidebar-collapsed';
+ function syncSidebar(){
+   const collapsed=document.documentElement.classList.contains('vh-sidebar-collapsed');
+   const sidebar=document.getElementById('admin-sidebar');
+   const main=document.querySelector('.crm-layout > .crm-main');
+   const button=document.getElementById('desktop-sidebar-toggle');
+   if(window.matchMedia('(min-width:1024px)').matches){
+     if(sidebar){sidebar.style.setProperty('display',collapsed?'none':'flex','important');}
+     if(main){main.style.setProperty('min-width','0','important');main.style.setProperty('width',collapsed?'100%':'0','important');}
+   }else{
+     if(sidebar)sidebar.style.removeProperty('display');
+     if(main)main.style.setProperty('width','100%','important');
+   }
+   if(button){button.setAttribute('aria-expanded',String(!collapsed));button.setAttribute('aria-label',collapsed?'Show AdminPortal sidebar':'Hide AdminPortal sidebar');}
+ }
+ window.toggleDesktopSidebar=function(){
+   document.documentElement.classList.toggle('vh-sidebar-collapsed');
+   try{localStorage.setItem(KEY,document.documentElement.classList.contains('vh-sidebar-collapsed')?'1':'0');}catch(e){}
+   syncSidebar();
+ };
+ try{if(localStorage.getItem(KEY)==='1')document.documentElement.classList.add('vh-sidebar-collapsed');}catch(e){}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',syncSidebar);else syncSidebar();
+ window.addEventListener('resize',syncSidebar);
+})();
 </script>
 </body>
 </html>

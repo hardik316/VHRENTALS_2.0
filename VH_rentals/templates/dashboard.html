@@ -12,20 +12,119 @@
             s.src = 'https://unpkg.com/tailwindcss-cdn@3.4.10/tailwindcss.js';
             document.head.appendChild(s);
         }
+
+        let currentAdminShareUrl = '';
+        function copyRawText(text) {
+            if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text);
+            else {
+                const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+                document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+            }
+        }
+        function copyTextWithToast(addr, link) {
+            const text = link ? `Address: ${addr}\nLocation: ${link}` : `${addr}`;
+            copyRawText(text);
+            showToast('Copied!');
+        }
+
+        function toggleExpandCell(btn) {
+            const target = btn.parentElement.querySelector('.js-expand-target');
+            const icon = btn.querySelector('i');
+            if (!target) return;
+            const isExpanded = btn.getAttribute('aria-expanded') === 'true';
+            target.classList.toggle('line-clamp-2', isExpanded);
+            btn.setAttribute('aria-expanded', String(!isExpanded));
+            if (icon) icon.classList.toggle('rotate-180', !isExpanded);
+        }
+
+        function shareAdminProperty(propId) {
+            const script = document.getElementById(`prop-media-${propId}`);
+            if (!script || !window.VHShare) return;
+            const d = JSON.parse(script.textContent);
+            window.VHShare.open({
+                id: d.id,
+                title: d.title,
+                price: d.price,
+                area: d.area,
+                url: d.url,
+                sharePhoto: d.sharePhoto || ''
+            });
+        }
+
+        function initTablePan(shellId) {
+            const shell = document.getElementById(shellId);
+            if (!shell) return;
+            const wrap = shell.querySelector('.vh-crm-table-wrap');
+            if (!wrap || wrap.dataset.panBound === '1') return;
+            wrap.dataset.panBound = '1';
+
+            wrap.addEventListener('wheel', e => {
+                if (e.shiftKey && e.deltaY !== 0) {
+                    wrap.scrollLeft += e.deltaY;
+                    e.preventDefault();
+                }
+            }, { passive: false });
+
+            let isDown = false, moved = false, startX = 0, startY = 0, scrollL = 0, scrollT = 0;
+            wrap.addEventListener('pointerdown', e => {
+                if (e.pointerType !== 'mouse' || e.button !== 0) return;
+                if (e.target.closest('a, button, input, select, textarea, label, th')) return;
+                const sel = window.getSelection ? window.getSelection().toString() : '';
+                if (sel) return;
+                isDown = true; moved = false;
+                startX = e.clientX; startY = e.clientY;
+                scrollL = wrap.scrollLeft; scrollT = wrap.scrollTop;
+            });
+            window.addEventListener('pointerup', () => {
+                if (!isDown) return;
+                isDown = false;
+                wrap.classList.remove('is-dragging');
+            });
+            wrap.addEventListener('pointermove', e => {
+                if (!isDown || e.pointerType !== 'mouse') return;
+                const dx = e.clientX - startX, dy = e.clientY - startY;
+                if (!moved && Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+                moved = true;
+                wrap.classList.add('is-dragging');
+                wrap.scrollLeft = scrollL - dx;
+                wrap.scrollTop = scrollT - dy;
+            });
+            wrap.addEventListener('click', e => {
+                if (moved) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    moved = false;
+                }
+            }, true);
+        }
+        document.addEventListener('DOMContentLoaded', () => initTablePan('prop-table-shell'));
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
         body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; }
+        .crm-table th, .crm-table td { border: 1px solid #0f172a; }
     </style>
     <link rel="stylesheet" href="{% static 'VH_rentals/theme.css' %}">
+    <script src="{% static 'VH_rentals/share.js' %}"></script>
+<style id="vh-crm-layout-critical">
+html,body {max-width:100%!important;overflow-x:hidden!important}
+.crm-layout {display:flex!important;width:100%!important;max-width:100%!important;min-width:0!important}
+.crm-layout>.crm-main {flex:1 1 0%!important;width:0!important;min-width:0!important;max-width:100%!important;overflow-x:hidden!important}
+.crm-main>* {min-width:0!important;max-width:100%!important;box-sizing:border-box}
+.vh-crm-table-shell {width:100%!important;max-width:100%!important;min-width:0!important;overflow:hidden!important;box-sizing:border-box}
+.vh-crm-table-wrap {display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;max-height:65vh!important;overflow-x:auto!important;overflow-y:auto!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#8795aa #e9eef5;overscroll-behavior-x:contain}
+.vh-crm-table-wrap>table {width:max-content!important;min-width:100%!important;max-width:none!important;table-layout:auto!important}
+.vh-crm-table-wrap thead th {position:sticky;top:0;z-index:4}
+@media(min-width:1024px){html.vh-sidebar-collapsed #admin-sidebar {display:none!important;width:0!important;flex:none!important}html.vh-sidebar-collapsed .crm-layout>.crm-main {flex:1 1 100%!important;width:100%!important}}
+</style>
 </head>
 <body class="vh-ui vh-admin-dashboard text-slate-800 antialiased">
 
-    <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+    <div id="toast-container" class="fixed top-4 right-4 z-[120] flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- Confirm Modal -->
-    <div id="custom-confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[90] hidden flex items-center justify-center p-4">
+    <div id="custom-confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-100 shadow-2xl transform transition-all duration-200 scale-95 opacity-0" id="confirm-modal-box">
             <div class="w-11 h-11 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-500 text-lg mb-3"><i class="fa-solid fa-triangle-exclamation"></i></div>
             <h3 class="text-base font-extrabold text-slate-800" id="confirm-title">Confirm Action</h3>
@@ -37,11 +136,80 @@
         </div>
     </div>
 
+    <!-- Media Preview Popup Modal -->
+    <div id="media-preview-modal" class="fixed inset-0 bg-black/90 backdrop-blur-sm z-[115] hidden items-center justify-center p-4">
+        <button type="button" onclick="closeMediaPreview()" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-lg z-30"><i class="fa-solid fa-times"></i></button>
+        <button type="button" id="media-prev-btn" onclick="stepMediaPreview(-1)" class="absolute left-3 md:left-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center z-30"><i class="fa-solid fa-chevron-left"></i></button>
+        <button type="button" id="media-next-btn" onclick="stepMediaPreview(1)" class="absolute right-3 md:right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center z-30"><i class="fa-solid fa-chevron-right"></i></button>
+        <div class="max-w-4xl w-full flex flex-col items-center gap-3">
+            <p id="media-preview-title" class="text-white text-sm font-bold text-center"></p>
+            <div id="media-preview-stage" class="w-full max-h-[75vh] flex items-center justify-center relative min-h-[260px]"></div>
+            <span id="media-preview-counter" class="px-3.5 py-1 rounded-full bg-white/15 text-white text-xs font-bold"></span>
+        </div>
+    </div>
+
+    <!-- Link Owner Modal -->
+    <div id="link-owner-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 max-w-md w-full border border-slate-200 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-extrabold text-slate-800">Link Owner to Property</h3>
+                <button type="button" onclick="closeLinkOwnerModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <input type="hidden" id="link-owner-prop-id">
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Select Existing Owner</label>
+                    <select id="existing-owner-select" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                        <option value="">-- Choose Owner --</option>
+                        {% for o in all_owners %}
+                            <option value="{{ o.id }}">{{ o.name|default:"Unnamed" }} ({{ o.phone }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="text-center text-[11px] font-bold text-slate-400 uppercase">OR Quick Add New Owner</div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Phone *</label>
+                        <input type="text" id="quick-owner-phone" inputmode="numeric" placeholder="Numeric phone" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Name</label>
+                        <input type="text" id="quick-owner-name" placeholder="Owner name" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                    </div>
+                </div>
+            </div>
+            <div class="flex gap-2.5 pt-2">
+                <button type="button" onclick="closeLinkOwnerModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Cancel</button>
+                <button type="button" onclick="submitLinkOwner()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs">Link Owner</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fallback Share Modal -->
+    <div id="admin-share-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[115] hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 max-w-md w-full border border-slate-200 shadow-2xl space-y-3.5">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-extrabold text-slate-800">Share Property</h3>
+                <button type="button" onclick="closeAdminShareModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div id="admin-share-img-wrap" class="hidden rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 aspect-[16/10] relative">
+                <img id="admin-share-img" src="" alt="Favorite Photo" class="w-full h-full object-contain">
+                <a id="admin-share-download" href="#" download class="absolute bottom-2 right-2 px-3 py-1.5 rounded-xl bg-slate-900/85 text-white text-[11px] font-bold flex items-center gap-1.5"><i class="fa-solid fa-download"></i><span>Download Photo</span></a>
+            </div>
+            <textarea id="admin-share-text" readonly rows="5" class="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium outline-none resize-none"></textarea>
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="copyAdminShareText()" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5"><i class="fa-regular fa-copy"></i><span>Copy Details</span></button>
+                <button type="button" onclick="copyAdminShareLink()" class="py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center justify-center gap-1.5"><i class="fa-solid fa-link"></i><span>Copy Link</span></button>
+            </div>
+            <a id="admin-share-wa" href="#" target="_blank" rel="noopener noreferrer" class="w-full py-3 rounded-xl bg-[#25D366] text-white text-xs font-bold flex items-center justify-center gap-2"><i class="fa-brands fa-whatsapp text-sm"></i><span>Share via WhatsApp</span></a>
+        </div>
+    </div>
+
     <!-- Mobile Drawer Backdrop -->
     <div id="mobile-drawer-overlay" onclick="toggleAdminDrawer(false)" class="fixed inset-0 bg-slate-900/60 z-[70] hidden lg:hidden"></div>
 
-    <div class="flex min-h-screen">
-        <!-- Sidebar (Desktop static, Mobile slide-out drawer) -->
+    <div class="flex min-h-screen w-full max-w-full crm-layout">
+        <!-- Sidebar -->
         <aside id="admin-sidebar" class="fixed inset-y-0 left-0 z-[80] w-64 bg-slate-900 text-white flex flex-col transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-300">
             <div class="p-6 flex items-center justify-between">
                 <div class="flex items-center gap-3">
@@ -66,219 +234,275 @@
         </aside>
 
         <!-- Main Workspace -->
-        <main class="flex-1 flex flex-col min-w-0">
-            <header class="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-8">
+        <main class="flex-1 flex flex-col min-w-0 max-w-full crm-main">
+            <header class="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur border-b border-slate-200 flex items-center justify-between px-4 lg:px-6">
                 <div class="flex items-center gap-3">
-                    <button onclick="toggleAdminDrawer(true)" class="lg:hidden w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700"><i class="fa-solid fa-bars"></i></button>
-                    <h1 id="page-title" class="text-base sm:text-xl font-extrabold text-slate-800 truncate">Property Listings</h1>
+                    <button onclick="toggleAdminDrawer(true)" class="lg:hidden w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700" aria-label="Open admin navigation"><i class="fa-solid fa-bars"></i></button>
+                    <button type="button" onclick="toggleDesktopSidebar()" id="desktop-sidebar-toggle" class="hidden lg:inline-flex w-10 h-10 rounded-xl bg-slate-100 hover:bg-indigo-50 items-center justify-center text-slate-700" title="Open/close AdminPortal navigation" aria-label="Open/close AdminPortal navigation" aria-expanded="true"><i class="fa-solid fa-bars"></i></button>
+                    <h1 id="page-title" class="text-base sm:text-xl font-extrabold text-slate-800 truncate">Property Listings CRM</h1>
                 </div>
                 <a href="{% url 'admin_add_property' %}" class="bg-indigo-600 text-white px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-indigo-700 flex items-center gap-1.5 shadow-md shadow-indigo-100">
                     <i class="fa-solid fa-plus"></i><span>Add Property</span>
                 </a>
             </header>
 
-            <div class="flex-1 p-4 sm:p-6 lg:p-8 space-y-6">
-                <!-- LIST VIEW -->
-                <div id="list-view" class="space-y-4">
-                    <div class="vh-admin-stats mb-5">
-                        <div class="vh-stat-card"><span class="vh-stat-label"><i class="fa-solid fa-house mr-1"></i> Total listings</span><p class="vh-stat-number">{{ property_count }}</p></div>
-                        <div class="vh-stat-card"><span class="vh-stat-label"><i class="fa-solid fa-images mr-1"></i> With media</span><p class="vh-stat-number">{{ media_property_count }}</p></div>
-                        <a href="{% url 'customer_dashboard' %}" class="vh-stat-card"><span class="vh-stat-label"><i class="fa-solid fa-users mr-1"></i> Customers</span><p class="vh-stat-number">{{ customer_count }}</p></a>
-                        <a href="{% url 'owner_dashboard' %}" class="vh-stat-card"><span class="vh-stat-label"><i class="fa-solid fa-user-tie mr-1"></i> Owners / agents</span><p class="vh-stat-number">{{ owner_count }}</p></a>
+            <div class="flex-1 min-w-0 max-w-full p-3 sm:p-5 lg:p-6 space-y-4">
+                {% csrf_token %}
+                <!-- Compact 4 Stat Boxes -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div class="bg-white rounded-xl border border-indigo-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between">
+                        <div><span class="text-[11px] font-bold text-slate-500 block">Total listings</span><p class="text-lg font-black text-slate-900 leading-tight">{{ property_count }}</p></div>
+                        <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs"><i class="fa-solid fa-house"></i></div>
                     </div>
-                    <!-- Mobile Card View -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 md:hidden">
-                        {% for property in properties %}
-                        {% if property.review_status == 'PENDING' %}<form method="post" action="{% url 'review_property' property.id %}" class="flex gap-2 mb-2 items-center">{% csrf_token %}<span class="text-xs font-bold text-amber-700">Pending: {{ property.property_name }}</span><button name="action" value="APPROVED" class="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs">Approve</button><button name="action" value="REJECTED" class="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs">Reject</button></form>{% endif %}
-                        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3" data-property-id="{{ property.id }}">
-                            <div class="flex gap-3">
-                                <div class="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
-                                    {% for media in property.media.all %}{% if media.is_poster %}<img src="{{ media.file.url }}" class="w-full h-full object-cover">{% endif %}{% empty %}<div class="w-full h-full flex items-center justify-center text-slate-400"><i class="fa-solid fa-image"></i></div>{% endfor %}
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <p class="font-extrabold text-sm text-slate-800 truncate">{{ property.property_name }}</p><span class="px-2 py-1 rounded-full text-[10px] font-extrabold {% if property.review_status == 'APPROVED' %}bg-emerald-100 text-emerald-800{% elif property.review_status == 'PENDING' %}bg-amber-100 text-amber-800{% else %}bg-rose-100 text-rose-800{% endif %}">{{ property.get_review_status_display }}</span>
-                                    <p class="text-xs text-slate-500 truncate">{{ property.area }} • {{ property.get_building_type_display }}</p>
-                                    <div class="flex items-center gap-2 mt-1">
-                                        <span class="text-sm font-black text-indigo-600">₹{{ property.price|floatformat:0 }}</span>
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">{{ property.get_type_display }}</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-                                <span class="text-xs font-semibold text-slate-500">{{ property.media.count }} media • {{ property.get_reel_status_display }}</span>
-                                <div class="flex items-center gap-1">
-                                    {% if property.reel_status == 'READY' and property.reel_video %}
-                                        <a href="{{ property.reel_video.url }}" download class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-download text-xs"></i></a>
-                                    {% elif property.reel_status == 'PROCESSING' or property.reel_status == 'QUEUED' %}
-                                        <button onclick="stopReelGen('{{ property.id }}', this)" class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-stop text-xs"></i></button>
-                                    {% elif property.reel_status == 'NOT_GENERATED' %}
-                                        <button onclick="triggerManualReelGen('{{ property.id }}', this)" class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center"><i class="fa-solid fa-wand-magic-sparkles text-xs"></i></button>
-                                    {% endif %}
-                                    <a href="{% url 'admin_edit_property' property.id %}" class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center"><i class="fa-solid fa-pen text-xs"></i></a>
-                                    <button onclick="handleDeleteConfirmation('{% url 'delete_property' property.id %}', '{{ property.property_name|escapejs }}')" class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>
-                                </div>
-                            </div>
-                        </div>
-                        {% empty %}
-                        <p class="text-center text-slate-400 text-sm py-8 col-span-full">No properties yet.</p>
-                        {% endfor %}
+                    <div class="bg-white rounded-xl border border-cyan-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between">
+                        <div><span class="text-[11px] font-bold text-slate-500 block">With media</span><p class="text-lg font-black text-slate-900 leading-tight">{{ media_property_count }}</p></div>
+                        <div class="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 flex items-center justify-center text-xs"><i class="fa-solid fa-images"></i></div>
                     </div>
+                    <a href="{% url 'customer_dashboard' %}" class="bg-white rounded-xl border border-emerald-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between hover:border-emerald-400">
+                        <div><span class="text-[11px] font-bold text-slate-500 block">Customers</span><p class="text-lg font-black text-slate-900 leading-tight">{{ customer_count }}</p></div>
+                        <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs"><i class="fa-solid fa-users"></i></div>
+                    </a>
+                    <a href="{% url 'owner_dashboard' %}" class="bg-white rounded-xl border border-amber-200 px-3.5 py-2.5 shadow-sm flex items-center justify-between hover:border-amber-400">
+                        <div><span class="text-[11px] font-bold text-slate-500 block">Owners / agents</span><p class="text-lg font-black text-slate-900 leading-tight">{{ owner_count }}</p></div>
+                        <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center text-xs"><i class="fa-solid fa-user-tie"></i></div>
+                    </a>
+                </div>
 
-                    <!-- Desktop Table View -->
-                    <div class="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
-                        <table class="w-full text-left border-collapse">
+                <!-- Table Filters -->
+                <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-4">
+                    <form method="GET" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 items-end">
+                        <div class="col-span-2">
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Search</label>
+                            <input type="text" name="q" value="{{ filters.q }}" placeholder="Title, project, area, address..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Date From</label>
+                            <input type="date" name="date_from" value="{{ filters.date_from }}" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Date To</label>
+                            <input type="date" name="date_to" value="{{ filters.date_to }}" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">BHK</label>
+                            <select name="bhk" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                                <option value="">All BHK</option>
+                                {% for b in bhk_options %}
+                                    <option value="{{ b }}" {% if filters.bhk == b %}selected{% endif %}>{{ b }} BHK</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Area</label>
+                            <select name="area" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                                <option value="">All Areas</option>
+                                {% for a in areas %}
+                                    <option value="{{ a }}" {% if filters.area == a %}selected{% endif %}>{{ a }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Price From</label>
+                            <input type="number" name="price_min" value="{{ filters.price_min }}" placeholder="Min ₹" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Price To</label>
+                            <input type="number" name="price_max" value="{{ filters.price_max }}" placeholder="Max ₹" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div class="col-span-2 sm:col-span-4 lg:col-span-8 flex justify-end gap-2 pt-1">
+                            <a href="{% url 'admin_dashboard' %}" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">Clear</a>
+                            <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm"><i class="fa-solid fa-filter mr-1"></i>Submit</button>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- Slidable CRM Property Table (Mobile & Desktop) -->
+                <div class="vh-crm-table-shell shadow-sm" id="prop-table-shell">
+                    <div class="vh-crm-table-wrap" tabindex="0">
+                        <table class="crm-table vh-crm-table w-full text-left border-collapse text-xs">
                             <thead>
-                                <tr class="bg-slate-50 border-b border-slate-200">
-                                    <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Property</th>
-                                    <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Type</th>
-                                    <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Area</th>
-                                    <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Review</th><th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Price / Deposit</th>
-                                    <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Media & Reel</th>
-                                    <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase text-right">Actions</th>
+                                <tr class="bg-gradient-to-r from-indigo-700 via-blue-700 to-indigo-800 text-white">
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap">Media</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap" onclick="sortTable('property_name')">Property <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap" onclick="sortTable('project_name')">Project Name <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap" onclick="sortTable('area')">Area <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap" onclick="sortTable('location')">Address <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap">Owner</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap" onclick="sortTable('price')">Price / Dep <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap">Description</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap">Amenities</th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap" onclick="sortTable('created_at')">Created At <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap" onclick="sortTable('review_status')">Review <i class="fa-solid fa-sort ml-1 opacity-75"></i></th>
+                                    <th class="px-3 py-3 font-extrabold uppercase whitespace-nowrap text-center">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-100" id="property-table-body">
+                            <tbody id="property-table-body">
                                 {% for property in properties %}
-                                <tr class="hover:bg-slate-50/60 transition-colors" data-property-id="{{ property.id }}">
-                                    <td class="px-6 py-4">
-                                        <div class="flex items-center gap-3">
-                                            <div class="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                                                {% for media in property.media.all %}{% if media.is_poster %}<img src="{{ media.file.url }}" class="w-full h-full object-cover">{% endif %}{% empty %}<div class="w-full h-full flex items-center justify-center bg-slate-200"><i class="fa-solid fa-image text-slate-400"></i></div>{% endfor %}
+                                <tr id="prop-row-{{ property.id }}" class="transition-colors {% if not property.is_active %}bg-rose-100/90 hover:bg-rose-100{% else %}odd:bg-white even:bg-slate-50/70 hover:bg-indigo-50/50{% endif %}" data-property-id="{{ property.id }}">
+                                    <!-- Media Popup Trigger + Separate Share Button -->
+                                    <td class="px-2 py-2 align-top">
+                                        <div class="flex items-center gap-1.5">
+                                            <button type="button" onclick="openMediaPreview({{ property.id }})" class="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 border border-slate-300 flex items-center justify-center relative group cursor-pointer shrink-0" title="Preview Gallery">
+                                                {% with poster=property.media.all|first %}
+                                                    {% if poster %}
+                                                        {% if poster.media_type == 'VIDEO' %}
+                                                            <div class="w-full h-full bg-slate-900 text-white flex items-center justify-center"><i class="fa-solid fa-play"></i></div>
+                                                        {% else %}
+                                                            <img src="{{ poster.file.url }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform">
+                                                        {% endif %}
+                                                        {% if property.media.count > 1 %}
+                                                            <span class="absolute bottom-0.5 right-0.5 px-1 bg-black/70 text-white text-[9px] font-bold rounded">{{ property.media.count }}</span>
+                                                        {% endif %}
+                                                    {% else %}
+                                                        <i class="fa-solid fa-image text-slate-400"></i>
+                                                    {% endif %}
+                                                {% endwith %}
+                                            </button>
+                                            <button type="button" onclick="shareAdminProperty({{ property.id }})" class="w-7 h-7 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-600 hover:text-white border border-indigo-200 flex items-center justify-center transition-colors shrink-0" title="Share Property (Favorite Photo)">
+                                                <i class="fa-solid fa-share-nodes text-[11px]"></i>
+                                            </button>
+                                        </div>
+                                        <script type="application/json" id="prop-media-{{ property.id }}">
+                                            {"id": {{ property.id }}, "title": "{{ property.property_name|escapejs }}", "price": "{{ property.price|floatformat:0 }}", "area": "{{ property.area|escapejs }}", "sharePhoto": "{{ property.get_share_photo_url|escapejs }}", "url": "{% url 'property_detail' property.id %}", "items": [{% for m in property.media.all %}{"url": "{{ m.file.url|escapejs }}", "type": "{{ m.media_type|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}]}
+                                        </script>
+                                    </td>
+
+                                    <!-- Property -->
+                                    <td class="px-3 py-2.5 align-top min-w-[170px] max-w-[220px] whitespace-normal break-words">
+                                        <a href="{% url 'property_detail' property.id %}" target="_blank" class="font-extrabold text-indigo-700 hover:underline block">{{ property.property_name }}</a>
+                                        <div class="flex flex-wrap gap-1 mt-1">
+                                            <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">{{ property.get_building_type_display }}</span>
+                                            <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">{{ property.get_type_display }}</span>
+                                        </div>
+                                        <p class="text-[10px] text-slate-500 mt-1">{{ property.get_tenant_label }}</p>
+                                    </td>
+
+                                    <!-- Project Name -->
+                                    <td class="px-3 py-2.5 align-top min-w-[120px] max-w-[160px] whitespace-normal break-words font-semibold text-slate-700">
+                                        {{ property.project_name|default:"-" }}
+                                    </td>
+
+                                    <!-- Area -->
+                                    <td class="px-3 py-2.5 align-top min-w-[100px] whitespace-normal break-words font-bold text-slate-700">
+                                        {{ property.area }}
+                                    </td>
+
+                                    <!-- Address (Clickable if link available) + Copy Icon -->
+                                    <td class="px-2.5 py-2 align-top min-w-[150px] max-w-[200px] whitespace-normal break-words">
+                                        <div class="flex items-start justify-between gap-1">
+                                            <div class="min-w-0">
+                                                {% if property.location_link %}
+                                                    <a href="{{ property.location_link }}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline font-semibold inline-flex items-start gap-1">
+                                                        <i class="fa-solid fa-location-dot mt-0.5 shrink-0"></i>
+                                                        <span>{{ property.location }}</span>
+                                                    </a>
+                                                {% else %}
+                                                    <span class="text-slate-700">{{ property.location }}</span>
+                                                {% endif %}
                                             </div>
-                                            <div>
-                                                <p class="font-bold text-slate-800 text-sm">{{ property.property_name }}</p><span class="px-2 py-1 rounded-full text-[10px] font-extrabold {% if property.review_status == 'APPROVED' %}bg-emerald-100 text-emerald-800{% elif property.review_status == 'PENDING' %}bg-amber-100 text-amber-800{% else %}bg-rose-100 text-rose-800{% endif %}">{{ property.get_review_status_display }}</span>
-                                                <p class="text-xs text-slate-400">{{ property.get_building_type_display }} • {{ property.get_tenant_label }}</p>
-                                            </div>
+                                            <button type="button" onclick="copyTextWithToast('{{ property.location|escapejs }}', '{{ property.location_link|escapejs }}')" class="w-5 h-5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 flex items-center justify-center shrink-0" title="Copy Address & Link">
+                                                <i class="fa-regular fa-copy text-[10px]"></i>
+                                            </button>
                                         </div>
                                     </td>
-                                    <td class="px-6 py-4"><span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase {% if property.type == 'FULL' %}bg-indigo-100 text-indigo-700{% elif property.type == 'SEMI' %}bg-amber-100 text-amber-700{% else %}bg-slate-100 text-slate-700{% endif %}">{{ property.get_type_display }}</span></td>
-                                    <td class="px-6 py-4 text-sm text-slate-600">{{ property.area }}</td><td class="px-2 py-3">{% if property.review_status == 'PENDING' %}<form method="post" action="{% url 'review_property' property.id %}" class="flex gap-1">{% csrf_token %}<button name="action" value="APPROVED" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs">Approve</button><button name="action" value="REJECTED" class="bg-rose-600 text-white px-2 py-1 rounded text-xs">Reject</button></form>{% else %}<span class="text-xs font-bold">{{ property.get_review_status_display }}</span>{% endif %}</td>
-                                    <td class="px-6 py-4"><p class="text-sm font-bold">₹{{ property.price }}</p><p class="text-xs text-slate-400">Dep: ₹{{ property.deposit }}</p></td>
-                                    <td class="px-6 py-4">
-                                        <div class="flex flex-col gap-1 text-xs" id="status-container-{{ property.id }}">
-                                            <span class="text-slate-500 font-medium"><i class="fa-solid fa-photo-film mr-1"></i>{{ property.media.count }} Items</span>
-                                            {% if property.reel_status == 'READY' and property.reel_video %}<span class="text-emerald-600 font-semibold" data-role="status-text"><i class="fa-solid fa-circle-check mr-1"></i>Reel Ready</span>
-                                            {% elif property.reel_status == 'PROCESSING' %}<span class="text-amber-500 font-semibold animate-pulse" data-role="status-text" data-processing="true"><i class="fa-solid fa-circle-notch animate-spin mr-1"></i>Compiling...</span>
-                                            {% elif property.reel_status == 'QUEUED' %}<span class="text-blue-500 font-semibold animate-pulse" data-role="status-text" data-processing="true"><i class="fa-solid fa-clock mr-1"></i>In Queue...</span>
-                                            {% elif property.reel_status == 'NOT_GENERATED' %}<span class="text-slate-500" data-role="status-text">Not Generated</span>
-                                            {% else %}<span class="text-slate-400" data-role="status-text">No Media</span>{% endif %}
+
+                                    <!-- Owner (Name + WhatsApp clickable number, or + icon) -->
+                                    <td class="px-3 py-2.5 align-top min-w-[140px] whitespace-normal break-words" id="prop-owners-{{ property.id }}">
+                                        <div class="space-y-1">
+                                            {% for o in property.owners.all %}
+                                                <div class="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">
+                                                    <a href="https://wa.me/{% if o.phone|length == 10 %}91{{ o.phone }}{% else %}{{ o.phone }}{% endif %}" target="_blank" rel="noopener noreferrer" class="text-[#25D366] hover:text-emerald-700 shrink-0" title="WhatsApp Owner">
+                                                        <i class="fa-brands fa-whatsapp text-sm"></i>
+                                                    </a>
+                                                    <div class="min-w-0 leading-tight">
+                                                        <span class="font-bold text-slate-800 block truncate text-[11px]">{{ o.name|default:"Owner" }}</span>
+                                                        <a href="https://wa.me/{% if o.phone|length == 10 %}91{{ o.phone }}{% else %}{{ o.phone }}{% endif %}" target="_blank" class="text-[10px] font-bold text-emerald-700 hover:underline">{{ o.phone }}</a>
+                                                    </div>
+                                                </div>
+                                            {% endfor %}
+                                            <button type="button" onclick="openLinkOwnerModal({{ property.id }})" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-extrabold border border-indigo-200" title="Link Owner">
+                                                <i class="fa-solid fa-plus"></i><span>Link Owner</span>
+                                            </button>
                                         </div>
                                     </td>
-                                    <td class="px-6 py-4 text-right">
-                                        <div class="flex items-center justify-end gap-1" id="actions-container-{{ property.id }}">
-                                            {% if property.reel_status == 'READY' and property.reel_video %}<a href="{{ property.reel_video.url }}" download data-role="download-link" class="text-emerald-500 hover:bg-emerald-50 p-2 rounded-xl w-9 h-9 flex items-center justify-center"><i class="fa-solid fa-circle-down text-lg"></i></a>
-                                            {% elif property.reel_status == 'PROCESSING' or property.reel_status == 'QUEUED' %}<button onclick="stopReelGen('{{ property.id }}', this)" data-role="stop-button" class="text-rose-500 hover:bg-rose-50 p-2 rounded-xl w-9 h-9 flex items-center justify-center"><i class="fa-solid fa-circle-stop text-lg"></i></button>
-                                            {% elif property.reel_status == 'NOT_GENERATED' %}<button onclick="triggerManualReelGen('{{ property.id }}', this)" class="text-indigo-500 hover:bg-indigo-50 p-2 rounded-xl w-9 h-9 flex items-center justify-center"><i class="fa-solid fa-wand-magic-sparkles text-lg"></i></button>{% endif %}
-                                            <a href="{% url 'admin_edit_property' property.id %}" class="text-slate-400 hover:text-indigo-600 p-2 rounded-xl w-9 h-9 flex items-center justify-center"><i class="fa-solid fa-pen-to-square"></i></a>
-                                            <button type="button" onclick="handleDeleteConfirmation('{% url 'delete_property' property.id %}', '{{ property.property_name|escapejs }}')" class="text-slate-400 hover:text-rose-600 p-2 rounded-xl w-9 h-9 flex items-center justify-center"><i class="fa-solid fa-trash"></i></button>
+
+                                    <!-- Price / Deposit -->
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap">
+                                        <p class="font-black text-indigo-700 text-sm">₹{{ property.price|floatformat:0 }}</p>
+                                        <p class="text-[10px] font-semibold text-slate-500">Dep: ₹{{ property.deposit|floatformat:0 }}</p>
+                                    </td>
+
+                                    <!-- Collapsible Description -->
+                                    <td class="px-2.5 py-2 align-top min-w-[140px] max-w-[220px] whitespace-normal break-words text-[11px] text-slate-600">
+                                        <div class="flex items-start justify-between gap-1">
+                                            <span class="js-expand-target line-clamp-2">{{ property.description }}</span>
+                                            <button type="button" onclick="toggleExpandCell(this)" aria-expanded="false" class="w-5 h-5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 flex items-center justify-center shrink-0" title="Expand"><i class="fa-solid fa-chevron-down text-[9px] transition-transform"></i></button>
+                                        </div>
+                                    </td>
+
+                                    <!-- Collapsible Amenities -->
+                                    <td class="px-2.5 py-2 align-top min-w-[140px] max-w-[220px] whitespace-normal break-words text-[11px] font-medium text-slate-700">
+                                        <div class="flex items-start justify-between gap-1">
+                                            <span class="js-expand-target line-clamp-2">{{ property.get_amenities_text }}</span>
+                                            <button type="button" onclick="toggleExpandCell(this)" aria-expanded="false" class="w-5 h-5 rounded bg-slate-100 hover:bg-indigo-100 text-slate-600 flex items-center justify-center shrink-0" title="Expand"><i class="fa-solid fa-chevron-down text-[9px] transition-transform"></i></button>
+                                        </div>
+                                    </td>
+
+                                    <!-- Created At -->
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap text-[11px] font-semibold text-slate-600">
+                                        {{ property.created_at|date:"d M Y" }}
+                                    </td>
+
+                                    <!-- Review -->
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap" id="prop-review-{{ property.id }}">
+                                        {% if property.review_status == 'PENDING' %}
+                                            <div class="flex flex-col gap-1">
+                                                <button type="button" onclick="reviewPropertyAjax({{ property.id }}, 'APPROVED')" class="bg-emerald-600 text-white px-2 py-1 rounded text-[10px] font-bold">Approve</button>
+                                                <button type="button" onclick="reviewPropertyAjax({{ property.id }}, 'REJECTED')" class="bg-rose-600 text-white px-2 py-1 rounded text-[10px] font-bold">Reject</button>
+                                            </div>
+                                        {% else %}
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold {% if property.review_status == 'APPROVED' %}bg-emerald-100 text-emerald-800{% else %}bg-rose-100 text-rose-800{% endif %}">{{ property.get_review_status_display }}</span>
+                                        {% endif %}
+                                    </td>
+
+                                    <!-- Actions: Active/Deactive toggle, Edit, Delete -->
+                                    <td class="px-3 py-2.5 align-top whitespace-nowrap text-center">
+                                        <div class="flex items-center justify-center gap-1">
+                                            <button type="button" onclick="togglePropertyActive({{ property.id }}, this)" title="{% if property.is_active %}Deactivate{% else %}Activate{% endif %}"
+                                                class="w-8 h-8 rounded-lg flex items-center justify-center transition-colors {% if property.is_active %}bg-emerald-100 text-emerald-700 hover:bg-emerald-200{% else %}bg-rose-600 text-white hover:bg-rose-700{% endif %}">
+                                                <i class="fa-solid {% if property.is_active %}fa-toggle-on{% else %}fa-toggle-off{% endif %} text-sm"></i>
+                                            </button>
+                                            <a href="{% url 'admin_edit_property' property.id %}" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 flex items-center justify-center" title="Edit">
+                                                <i class="fa-solid fa-pen-to-square"></i>
+                                            </a>
+                                            <button type="button" onclick="deletePropertyAjax({{ property.id }}, '{{ property.property_name|escapejs }}')" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center" title="Delete">
+                                                <i class="fa-solid fa-trash"></i>
+                                            </button>
                                         </div>
                                     </td>
                                 </tr>
+                                {% empty %}
+                                <tr><td colspan="12" class="px-4 py-10 text-center text-slate-400 font-bold">No properties found.</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>
                     </div>
-
-                    <form id="single-delete-form" method="POST" class="hidden">{% csrf_token %}</form>
-                </div>
-
-                <!-- ADD / EDIT FORM VIEW -->
-                <div id="form-view" class="hidden">
-                    <button onclick="showListView()" class="mb-4 flex items-center gap-2 text-slate-500 hover:text-indigo-600 font-bold text-sm"><i class="fa-solid fa-arrow-left"></i><span>Back to Listings</span></button>
-                    <form onsubmit="handleFormSubmit(event)" id="property-form">
-                        {% csrf_token %}
-                        <input type="hidden" name="property_id" id="prop-id" value="">
-                        <input type="hidden" name="poster_index" id="poster-index" value="0">
-                        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                            <div class="xl:col-span-2 space-y-6">
-                                <div class="bg-white p-5 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-4">
-                                    <h3 class="text-base font-extrabold flex items-center gap-2"><i class="fa-solid fa-circle-info text-indigo-500"></i> Basic Information</h3>
-                                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Property Name</label><input type="text" name="property_name" id="prop-name" required class="w-full px-4 py-3 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-500 text-sm"></div>
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                        <div><label class="block text-xs font-bold text-slate-600 mb-1">Property Category</label><select name="building_type" id="prop-building-type" required class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm"><option value="FLAT">Flat</option><option value="HOUSE">House</option><option value="BUNGLOW">Bungalow</option><option value="TENNAMENT">Tenement</option></select></div>
-                                        <div><label class="block text-xs font-bold text-slate-600 mb-1">Furnishing</label><select name="type" id="prop-type" required class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm"><option value="FULL">Full Furnished</option><option value="SEMI">Semi Furnished</option><option value="UNFURNISHED">Unfurnished</option></select></div>
-                                        <div><label class="block text-xs font-bold text-slate-600 mb-1">Area</label><input type="text" name="area" id="prop-area" required class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm"></div>
-                                    </div>
-                                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Full Location Address</label><input type="text" name="location" id="prop-location" required class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm"></div>
-                                    <div><label class="block text-xs font-bold text-slate-600 mb-1">Description</label><textarea name="description" id="prop-description" rows="3" required class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm"></textarea></div>
-                                </div>
-
-                                <div class="bg-white p-5 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
-                                    <h3 class="text-base font-extrabold mb-4">Target Tenant Categories</h3>
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                        <label class="flex items-center gap-3 p-3.5 border rounded-2xl cursor-pointer"><input type="checkbox" name="suitable_for_family" id="suit-family" class="w-4 h-4 accent-indigo-600"><span class="text-sm font-bold">Family</span></label>
-                                        <label class="flex items-center gap-3 p-3.5 border rounded-2xl cursor-pointer"><input type="checkbox" name="suitable_for_bachelors_boys" id="suit-boys" class="w-4 h-4 accent-indigo-600"><span class="text-sm font-bold">Bachelor Boys</span></label>
-                                        <label class="flex items-center gap-3 p-3.5 border rounded-2xl cursor-pointer"><input type="checkbox" name="suitable_for_bachelors_girls" id="suit-girls" class="w-4 h-4 accent-indigo-600"><span class="text-sm font-bold">Bachelor Girls</span></label>
-                                    </div>
-                                </div>
-
-                                <div class="bg-white p-5 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-5">
-                                    <h3 class="text-base font-extrabold">Specifications & Amenities</h3>
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                        <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1">Your Floor</label><input type="text" name="property_floor" id="floor-number" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
-                                        <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1">Total Floors</label><input type="text" name="total_floors" id="floor-total" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
-                                        <div><label class="block text-xs font-bold text-slate-400 uppercase mb-1">Parking</label><select name="parking_type" id="parking-type" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"><option value="NONE">None</option><option value="TWO_WHEELER">Two Wheeler Only</option><option value="FOUR_WHEELER">Four Wheeler Only</option><option value="BOTH">Both</option></select></div>
-                                    </div>
-                                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                                        <div class="p-3 border rounded-2xl text-center"><span class="text-xs font-bold block mb-1">AC</span><input type="number" name="ac_count" id="count-ac" min="0" value="0" class="w-16 text-center border rounded-lg py-1 text-sm"></div>
-                                        <div class="p-3 border rounded-2xl text-center"><span class="text-xs font-bold block mb-1">Beds</span><input type="number" name="bed_count" id="count-bed" min="0" value="0" class="w-16 text-center border rounded-lg py-1 text-sm"></div>
-                                        <div class="p-3 border rounded-2xl text-center"><span class="text-xs font-bold block mb-1">Sofa</span><input type="number" name="sofa_count" id="count-sofa" min="0" value="0" class="w-16 text-center border rounded-lg py-1 text-sm"></div>
-                                        <div class="p-3 border rounded-2xl text-center"><span class="text-xs font-bold block mb-1">Wardrobes</span><input type="number" name="wardrobe_count" id="count-wardrobe" min="0" value="0" class="w-16 text-center border rounded-lg py-1 text-sm"></div>
-                                        <div class="p-3 border rounded-2xl text-center"><span class="text-xs font-bold block mb-1">Geysers</span><input type="number" name="geyser_count" id="count-geyser" min="0" value="0" class="w-16 text-center border rounded-lg py-1 text-sm"></div>
-                                    </div>
-                                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                                        <label class="flex items-center gap-2 p-2.5 border rounded-xl text-xs font-bold"><input type="checkbox" name="has_lift" id="feat-lift" class="accent-indigo-600">Lift</label>
-                                        <label class="flex items-center gap-2 p-2.5 border rounded-xl text-xs font-bold"><input type="checkbox" name="has_modular_kitchen" id="feat-kitchen" class="accent-indigo-600">Modular Kitchen</label>
-                                        <label class="flex items-center gap-2 p-2.5 border rounded-xl text-xs font-bold"><input type="checkbox" name="has_fridge" id="feat-fridge" class="accent-indigo-600">Refrigerator</label>
-                                        <label class="flex items-center gap-2 p-2.5 border rounded-xl text-xs font-bold"><input type="checkbox" name="has_tv" id="feat-tv" class="accent-indigo-600">TV</label>
-                                        <label class="flex items-center gap-2 p-2.5 border rounded-xl text-xs font-bold"><input type="checkbox" name="has_washing_machine" id="feat-wm" class="accent-indigo-600">Washing M/C</label>
-                                        <label class="flex items-center gap-2 p-2.5 border rounded-xl text-xs font-bold"><input type="checkbox" name="has_wifi" id="feat-wifi" class="accent-indigo-600">Wi-Fi</label>
-                                    </div>
-                                </div>
-
-                                <div class="bg-white p-5 sm:p-8 rounded-3xl border border-slate-200 shadow-sm">
-                                    <h3 class="text-base font-extrabold mb-4">Pricing</h3>
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                        <div><label class="block text-xs font-bold mb-1">Rent (₹)</label><input type="number" name="price" id="prop-price" step="0.01" required oninput="syncPricing(this.value)" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
-                                        <div><label class="block text-xs font-bold mb-1">Deposit (₹)</label><input type="number" name="deposit" id="prop-deposit" step="0.01" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
-                                        <div><label class="block text-xs font-bold mb-1">Brokerage</label><input type="text" name="brokerage" id="prop-brokerage" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"></div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="space-y-6">
-                                <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
-                                    <h3 class="text-base font-extrabold mb-4">Media Files</h3>
-                                    <div class="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center cursor-pointer" onclick="document.getElementById('file-input').click()">
-                                        <input type="file" name="files" id="file-input" multiple class="hidden" accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.mp4,.webm,.mov">
-                                        <i class="fa-solid fa-cloud-arrow-up text-indigo-600 text-2xl mb-1"></i>
-                                        <p class="text-xs font-bold text-slate-600">Tap to Add Media</p>
-                                    </div>
-                                    <div class="mt-4 space-y-3"><div id="existing-media-list" class="space-y-2"></div><div id="new-media-list" class="space-y-2"></div></div>
-                                    <div class="mt-6 space-y-2.5">
-                                        <button type="submit" id="save-btn" class="w-full bg-slate-900 text-white py-3.5 rounded-2xl font-bold text-sm"><span id="save-btn-text">Save Listing</span></button>
-                                        <button type="button" onclick="showListView()" class="w-full bg-slate-100 text-slate-600 py-3.5 rounded-2xl font-bold text-sm">Discard</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </form>
                 </div>
             </div>
         </main>
     </div>
 
     <script>
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+        let confirmPromiseResolver = null;
+        let currentMediaItems = [];
+        let currentMediaIdx = 0;
+
         function toggleAdminDrawer(open) {
             const sb = document.getElementById('admin-sidebar'), ov = document.getElementById('mobile-drawer-overlay');
             if (open) { sb.classList.remove('-translate-x-full'); ov.classList.remove('hidden'); }
             else { sb.classList.add('-translate-x-full'); ov.classList.add('hidden'); }
         }
-
-        const listView = document.getElementById('list-view'), formView = document.getElementById('form-view'), pageTitle = document.getElementById('page-title');
-        const fileInput = document.getElementById('file-input'), posterInput = document.getElementById('poster-index');
-        const propertyForm = document.getElementById('property-form'), existingMediaList = document.getElementById('existing-media-list'), newMediaList = document.getElementById('new-media-list');
-        let selectedFiles = [], statusPollInterval = null, confirmPromiseResolver = null;
 
         function showToast(message, type = 'success') {
             const container = document.getElementById('toast-container'), toast = document.createElement('div');
@@ -288,7 +512,7 @@
             const label = document.createElement('span'); label.textContent = message;
             toast.append(icon, label);
             container.appendChild(toast);
-            setTimeout(() => toast.remove(), 3500);
+            setTimeout(() => toast.remove(), 3000);
         }
 
         function showCustomConfirm(title, message) {
@@ -306,114 +530,185 @@
         document.getElementById('confirm-cancel-btn').onclick = () => closeConfirmModal(false);
         document.getElementById('confirm-action-btn').onclick = () => closeConfirmModal(true);
 
-        function showAddView() {
-            listView.classList.add('hidden'); formView.classList.remove('hidden'); pageTitle.innerText = 'New Property';
-            document.getElementById('save-btn').disabled = false; document.getElementById('save-btn-text').innerText = 'Save Listing';
-            propertyForm.reset(); ['suit-family','suit-boys','suit-girls'].forEach(id => document.getElementById(id).checked = true); document.getElementById('prop-id').value = ''; existingMediaList.innerHTML = ''; selectedFiles = []; renderNewMedia();
+        function sortTable(field) {
+            const params = new URLSearchParams(window.location.search);
+            const curSort = params.get('sort') || 'id';
+            const curDir = params.get('dir') || 'desc';
+            params.set('sort', field);
+            params.set('dir', (curSort === field && curDir === 'desc') ? 'asc' : 'desc');
+            window.location.search = params.toString();
         }
 
-        async function showEditView(id, fetchUrl) {
-            listView.classList.add('hidden'); formView.classList.remove('hidden'); pageTitle.innerText = 'Edit Property';
-            document.getElementById('save-btn').disabled = false; document.getElementById('save-btn-text').innerText = 'Update Listing';
-            const res = await fetch(fetchUrl);
-            if (!res.ok) return showToast('Could not fetch listing.', 'error');
-            const data = await res.json();
-            document.getElementById('prop-id').value = data.id; document.getElementById('prop-name').value = data.property_name;
-            document.getElementById('prop-building-type').value = data.building_type || 'FLAT'; document.getElementById('prop-type').value = data.type;
-            document.getElementById('prop-area').value = data.area; document.getElementById('prop-location').value = data.location;
-            document.getElementById('prop-price').value = data.price; document.getElementById('prop-deposit').value = data.deposit;
-            document.getElementById('prop-brokerage').value = data.brokerage; document.getElementById('prop-description').value = data.description;
-            document.getElementById('suit-family').checked = data.suitable_for_family; document.getElementById('suit-boys').checked = data.suitable_for_bachelors_boys;
-            document.getElementById('suit-girls').checked = data.suitable_for_bachelors_girls; document.getElementById('feat-lift').checked = data.has_lift;
-            document.getElementById('floor-number').value = data.property_floor; document.getElementById('floor-total').value = data.total_floors;
-            document.getElementById('parking-type').value = data.parking_type; document.getElementById('count-ac').value = data.ac_count;
-            document.getElementById('count-bed').value = data.bed_count; document.getElementById('count-sofa').value = data.sofa_count;
-            document.getElementById('count-wardrobe').value = data.wardrobe_count; document.getElementById('count-geyser').value = data.geyser_count;
-            document.getElementById('feat-kitchen').checked = data.has_modular_kitchen; document.getElementById('feat-fridge').checked = data.has_fridge;
-            document.getElementById('feat-tv').checked = data.has_tv; document.getElementById('feat-wm').checked = data.has_washing_machine;
-            document.getElementById('feat-wifi').checked = data.has_wifi;
-            renderExistingMedia(data.media); selectedFiles = []; renderNewMedia();
+        // Media Preview Popup
+        function openMediaPreview(propId) {
+            const script = document.getElementById(`prop-media-${propId}`);
+            if (!script) return;
+            const data = JSON.parse(script.textContent);
+            currentMediaItems = data.items || [];
+            if (!currentMediaItems.length) return showToast('No media uploaded for this property.', 'error');
+            currentMediaIdx = 0;
+            document.getElementById('media-preview-title').innerText = data.title;
+            const modal = document.getElementById('media-preview-modal');
+            modal.classList.remove('hidden'); modal.classList.add('flex');
+            renderMediaPreviewSlide();
         }
 
-        function showListView() { formView.classList.add('hidden'); listView.classList.remove('hidden'); pageTitle.innerText = 'Property Listings'; }
-        function syncPricing(val) { document.getElementById('prop-deposit').value = val; document.getElementById('prop-brokerage').value = val; }
+        function closeMediaPreview() {
+            const modal = document.getElementById('media-preview-modal');
+            modal.classList.add('hidden'); modal.classList.remove('flex');
+            document.getElementById('media-preview-stage').innerHTML = '';
+        }
 
-        fileInput.addEventListener('change', (e) => {
-            selectedFiles = Array.from(e.target.files).map((file, index) => ({ id: index, name: file.name, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null }));
-            renderNewMedia();
-        });
-        function setPoster(i) { posterInput.value = i; renderNewMedia(); }
-        function renderExistingMedia(media) {
-            existingMediaList.innerHTML = media.map(m => `<div class="flex items-center gap-3 p-2.5 rounded-xl border bg-slate-50"><div class="w-10 h-10 rounded-lg overflow-hidden bg-slate-200">${m.type === 'IMAGE' ? `<img src="${safeFileName(m.url)}" class="w-full h-full object-cover">` : '<div class="w-full h-full flex items-center justify-center bg-slate-900 text-white text-xs"><i class="fa-solid fa-play"></i></div>'}</div><span class="flex-1 text-xs font-bold truncate">Media #${m.id}</span><button type="button" onclick="deleteExistingMedia(${m.id}, this)" class="text-rose-500 p-1.5"><i class="fa-solid fa-trash"></i></button></div>`).join('');
+        function stepMediaPreview(delta) {
+            if (!currentMediaItems.length) return;
+            currentMediaIdx = (currentMediaIdx + delta + currentMediaItems.length) % currentMediaItems.length;
+            renderMediaPreviewSlide();
         }
-        async function deleteExistingMedia(mediaId, btn) {
-            if (!await showCustomConfirm('Delete Media?', 'Remove this file permanently?')) return;
-            const res = await fetch(`/admn/media/delete/${mediaId}/`, { method: 'POST', headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value} });
-            if ((await res.json()).status === 'success') { btn.closest('div').remove(); showToast('Media deleted.'); }
-        }
-        function safeFileName(value) { return String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-        function renderNewMedia() {
-            const cur = parseInt(posterInput.value);
-            newMediaList.innerHTML = selectedFiles.map((f, i) => `<div class="flex items-center gap-3 p-2.5 rounded-xl border ${i === cur ? 'border-indigo-500 bg-indigo-50' : 'bg-slate-50'}"><div class="w-10 h-10 rounded-lg overflow-hidden bg-slate-200">${f.url ? `<img src="${f.url}" class="w-full h-full object-cover">` : '<div class="w-full h-full flex items-center justify-center"><i class="fa-solid fa-video text-xs"></i></div>'}</div><span class="flex-1 text-xs font-bold truncate">${safeFileName(f.name)}</span><button type="button" onclick="setPoster(${i})" class="${i === cur ? 'text-indigo-600' : 'text-slate-400'}"><i class="fa-solid fa-star"></i></button></div>`).join('');
-        }
-        async function handleDeleteConfirmation(actionUrl, name) {
-            if (await showCustomConfirm('Delete Listing?', `Permanently delete "${name}"?`)) {
-                const f = document.getElementById('single-delete-form');
-                f.action = actionUrl;
-                f.submit();
+
+        function renderMediaPreviewSlide() {
+            const item = currentMediaItems[currentMediaIdx];
+            const stage = document.getElementById('media-preview-stage');
+            document.getElementById('media-preview-counter').innerText = `${currentMediaIdx + 1} / ${currentMediaItems.length}`;
+            document.getElementById('media-prev-btn').style.display = currentMediaItems.length > 1 ? 'flex' : 'none';
+            document.getElementById('media-next-btn').style.display = currentMediaItems.length > 1 ? 'flex' : 'none';
+            if (item.type === 'VIDEO') {
+                stage.innerHTML = `<video src="${item.url}" controls autoplay playsinline class="max-h-[72vh] max-w-full rounded-2xl"></video>`;
+            } else {
+                stage.innerHTML = `<img src="${item.url}" class="max-h-[72vh] max-w-full object-contain rounded-2xl transition-opacity duration-200">`;
             }
         }
-        async function handleFormSubmit(e) {
-            e.preventDefault();
-            const btn = document.getElementById('save-btn'); btn.disabled = true;
+
+        // Active / Deactive Toggle (AJAX, no refresh)
+        async function togglePropertyActive(propId, btn) {
+            btn.disabled = true;
             try {
-                const res = await fetch('{% url "save_property" %}', { method: 'POST', body: new FormData(e.target), headers: {'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value} });
+                const res = await fetch(`/admn/property/${propId}/toggle-active/`, {
+                    method: 'POST', headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+                });
                 const data = await res.json();
-                if (res.ok && data.status === 'success') { showToast('Saved!'); setTimeout(() => window.location.href = '{% url "admin_dashboard" %}', 600); }
-                else { showToast(data.error || 'Please review the form', 'error'); btn.disabled = false; }
-            } catch (error) { showToast('Network error. Try again.', 'error'); btn.disabled = false; }
-        }
-        function triggerManualReelGen(id, btn) {
-            btn.disabled = true;
-            fetch(`/generate-reel/${id}/`, {method:'POST', headers:{'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}}).then(r => r.json()).then(d => { showToast(d.message, d.status === 'success' ? 'success' : 'error'); setTimeout(() => location.reload(), 800); });
-        }
-        function stopReelGen(id, btn) {
-            btn.disabled = true;
-            fetch(`/stop-reel/${id}/`, {method:'POST', headers:{'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value}}).then(r => r.json()).then(d => { showToast(d.message); setTimeout(() => location.reload(), 800); });
+                if (data.status === 'success') {
+                    const row = document.getElementById(`prop-row-${propId}`);
+                    if (data.is_active) {
+                        row.classList.remove('bg-rose-100/90', 'hover:bg-rose-100');
+                        row.classList.add('bg-white', 'hover:bg-indigo-50/40');
+                        btn.className = 'w-8 h-8 rounded-lg flex items-center justify-center transition-colors bg-emerald-100 text-emerald-700 hover:bg-emerald-200';
+                        btn.innerHTML = '<i class="fa-solid fa-toggle-on text-sm"></i>';
+                        btn.title = 'Deactivate';
+                        showToast('Property activated!');
+                    } else {
+                        row.classList.remove('bg-white', 'hover:bg-indigo-50/40');
+                        row.classList.add('bg-rose-100/90', 'hover:bg-rose-100');
+                        btn.className = 'w-8 h-8 rounded-lg flex items-center justify-center transition-colors bg-rose-600 text-white hover:bg-rose-700';
+                        btn.innerHTML = '<i class="fa-solid fa-toggle-off text-sm"></i>';
+                        btn.title = 'Activate';
+                        showToast('Property deactivated (hidden from public).');
+                    }
+                }
+            } catch (e) { showToast('Failed to update status.', 'error'); }
+            finally { btn.disabled = false; }
         }
 
-        function pollProcessingReels() {
-            document.querySelectorAll('#property-table-body tr').forEach(row => {
-                const propertyId = row.getAttribute('data-property-id');
-                const statusBlock = document.getElementById(`status-container-${propertyId}`);
-                if (!statusBlock || !statusBlock.querySelector('[data-processing="true"]')) return;
-                fetch(`/check-reel-status/${propertyId}/`).then(res => res.json()).then(data => {
-                    if (data.status === 'READY' && data.reel_url) {
-                        statusBlock.innerHTML = `<span class="text-slate-500 font-medium"><i class="fa-solid fa-photo-film mr-1"></i>Active Listing</span><span class="text-emerald-600 font-semibold" data-role="status-text"><i class="fa-solid fa-circle-check mr-1"></i>Reel Ready</span>`;
-                        const stopBtn = document.getElementById(`actions-container-${propertyId}`)?.querySelector('[data-role="stop-button"]');
-                        if (stopBtn) {
-                            const dl = document.createElement('a');
-                            dl.href = data.reel_url; dl.setAttribute('download', ''); dl.setAttribute('data-role', 'download-link');
-                            dl.className = "text-emerald-500 hover:bg-emerald-50 p-2 rounded-xl w-9 h-9 flex items-center justify-center";
-                            dl.innerHTML = '<i class="fa-solid fa-circle-down text-lg"></i>';
-                            stopBtn.parentNode.replaceChild(dl, stopBtn);
-                            showToast('Marketing reel compiled and ready!');
-                        }
-                    } else if (data.status === 'PROCESSING') {
-                        const statusText = statusBlock.querySelector('[data-role="status-text"]');
-                        if (statusText && statusText.innerText.includes('In Queue')) {
-                            statusText.className = "text-amber-500 font-semibold animate-pulse";
-                            statusText.innerHTML = '<i class="fa-solid fa-circle-notch animate-spin mr-1"></i>Compiling...';
-                        }
-                    }
-                }).catch(() => {});
-            });
+        // Delete Property (AJAX, no refresh)
+        async function deletePropertyAjax(propId, name) {
+            if (!await showCustomConfirm('Delete Listing?', `Permanently delete "${name}"?`)) return;
+            try {
+                const res = await fetch(`/admn/delete/${propId}/`, {
+                    method: 'POST', headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    document.getElementById(`prop-row-${propId}`)?.remove();
+                    showToast('Property deleted.');
+                }
+            } catch (e) { showToast('Could not delete property.', 'error'); }
         }
-        document.addEventListener('DOMContentLoaded', () => {
-            pollProcessingReels();
-            statusPollInterval = setInterval(pollProcessingReels, 4000);
-        });
-        window.addEventListener('beforeunload', () => { if (statusPollInterval) clearInterval(statusPollInterval); });
+
+        // Review Property (AJAX, no refresh)
+        async function reviewPropertyAjax(propId, action) {
+            const fd = new FormData();
+            fd.append('action', action);
+            try {
+                const res = await fetch(`/admn/review/${propId}/`, {
+                    method: 'POST', body: fd, headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    const cell = document.getElementById(`prop-review-${propId}`);
+                    const cls = action === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800';
+                    cell.innerHTML = `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${cls}">${data.display}</span>`;
+                    showToast(`Property ${data.display}`);
+                }
+            } catch (e) { showToast('Review failed.', 'error'); }
+        }
+
+        // Link Owner Modal (AJAX, no refresh)
+        function openLinkOwnerModal(propId) {
+            document.getElementById('link-owner-prop-id').value = propId;
+            document.getElementById('existing-owner-select').value = '';
+            document.getElementById('quick-owner-phone').value = '';
+            document.getElementById('quick-owner-name').value = '';
+            const m = document.getElementById('link-owner-modal');
+            m.classList.remove('hidden'); m.classList.add('flex');
+        }
+        function closeLinkOwnerModal() {
+            const m = document.getElementById('link-owner-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+        }
+        async function submitLinkOwner() {
+            const propId = document.getElementById('link-owner-prop-id').value;
+            const ownerId = document.getElementById('existing-owner-select').value;
+            const phone = document.getElementById('quick-owner-phone').value.trim();
+            const name = document.getElementById('quick-owner-name').value.trim();
+            if (!ownerId && !phone) return showToast('Select an owner or enter phone number.', 'error');
+            try {
+                const res = await fetch(`/admn/property/${propId}/link-owner/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
+                    body: JSON.stringify({ owner_id: ownerId, phone, name })
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    const container = document.getElementById(`prop-owners-${propId}`).querySelector('.space-y-1');
+                    const o = data.owner;
+                    const div = document.createElement('div');
+                    div.className = 'flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1';
+                    div.innerHTML = `<a href="https://wa.me/${o.wa_phone}" target="_blank" rel="noopener noreferrer" class="text-[#25D366] hover:text-emerald-700 shrink-0"><i class="fa-brands fa-whatsapp text-sm"></i></a><div class="min-w-0 leading-tight"><span class="font-bold text-slate-800 block truncate text-[11px]">${o.name}</span><a href="https://wa.me/${o.wa_phone}" target="_blank" class="text-[10px] font-bold text-emerald-700 hover:underline">${o.phone}</a></div>`;
+                    container.insertBefore(div, container.lastElementChild);
+                    closeLinkOwnerModal();
+                    showToast('Owner linked!');
+                } else {
+                    showToast(data.error || 'Could not link owner.', 'error');
+                }
+            } catch (e) { showToast('Network error.', 'error'); }
+        }
     </script>
+
+<script>
+(function(){
+ const KEY='vh-crm-sidebar-collapsed';
+ function syncSidebar(){
+   const collapsed=document.documentElement.classList.contains('vh-sidebar-collapsed');
+   const sidebar=document.getElementById('admin-sidebar');
+   const main=document.querySelector('.crm-layout > .crm-main');
+   const button=document.getElementById('desktop-sidebar-toggle');
+   if(window.matchMedia('(min-width:1024px)').matches){
+     if(sidebar){sidebar.style.setProperty('display',collapsed?'none':'flex','important');}
+     if(main){main.style.setProperty('min-width','0','important');main.style.setProperty('width',collapsed?'100%':'0','important');}
+   }else{
+     if(sidebar)sidebar.style.removeProperty('display');
+     if(main)main.style.setProperty('width','100%','important');
+   }
+   if(button){button.setAttribute('aria-expanded',String(!collapsed));button.setAttribute('aria-label',collapsed?'Show AdminPortal sidebar':'Hide AdminPortal sidebar');}
+ }
+ window.toggleDesktopSidebar=function(){
+   document.documentElement.classList.toggle('vh-sidebar-collapsed');
+   try{localStorage.setItem(KEY,document.documentElement.classList.contains('vh-sidebar-collapsed')?'1':'0');}catch(e){}
+   syncSidebar();
+ };
+ try{if(localStorage.getItem(KEY)==='1')document.documentElement.classList.add('vh-sidebar-collapsed');}catch(e){}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',syncSidebar);else syncSidebar();
+ window.addEventListener('resize',syncSidebar);
+})();
+</script>
 </body>
 </html>
